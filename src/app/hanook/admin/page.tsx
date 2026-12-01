@@ -171,7 +171,7 @@ export default function HanookAdminPage() {
         .from('ssakdaform_responses')
         .select('*')
         .eq('store_id', 'hanook')
-        .order('id', { ascending: false });
+        .order('submitted_at', { ascending: false });
 
       if (rows && rows.length > 0) {
         const cfgRow = rows.find((r: any) => r.form_id === '__hanook_config__');
@@ -193,7 +193,12 @@ export default function HanookAdminPage() {
             dateLabel: r.data?.dateLabel || '',
             tag: r.data?.tag || '오늘의 이야기',
             likes: Number(r.data?.likes || 0)
-          }));
+          }))
+          .sort((a, b) => {
+            const ta = new Date(a.created_at).getTime() || 0;
+            const tb = new Date(b.created_at).getTime() || 0;
+            return tb - ta;
+          });
 
         setPosts(postRows);
       }

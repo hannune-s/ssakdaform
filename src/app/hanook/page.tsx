@@ -171,7 +171,7 @@ export default function HanookMiniBlogPage() {
         .from('ssakdaform_responses')
         .select('*')
         .eq('store_id', 'hanook')
-        .order('id', { ascending: false });
+        .order('submitted_at', { ascending: false });
 
       if (rows && rows.length > 0) {
         const configRow = rows.find((r: any) => r.form_id === '__hanook_config__');
@@ -191,7 +191,12 @@ export default function HanookMiniBlogPage() {
             content: r.data?.content || '',
             imageUrl: r.data?.imageUrl || '',
             dateLabel: r.data?.dateLabel || ''
-          }));
+          }))
+          .sort((a, b) => {
+            const ta = new Date(a.created_at).getTime() || 0;
+            const tb = new Date(b.created_at).getTime() || 0;
+            return tb - ta;
+          });
 
         setPosts(postRows);
       }
