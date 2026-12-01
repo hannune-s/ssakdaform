@@ -11,6 +11,7 @@ import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptio
 import ShopLinkList from '@/app/components/ShopLinkList';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
 import CustomerSaleSection from '@/app/components/CustomerSaleSection';
+import { trackStoreVisit } from '@/lib/visitTracker';
 
 export default function CustomerFormPage({
   overrideStoreId,
@@ -163,6 +164,18 @@ export default function CustomerFormPage({
     const resolvedId = id || pathCode || '';
     setTargetStoreId(resolvedStoreId);
     setActualFormId(resolvedId);
+
+    // 고객 접속 통계 자동 기록 (QR 매장 통합 링크 / 간편폼 / 택배·이력서 폼)
+    const currentPath = window.location.pathname || '/';
+    const pageType =
+      currentPath.startsWith('/store/') || currentPath.startsWith('/f/')
+        ? 'store_qr'
+        : 'form';
+    trackStoreVisit({
+      targetStoreId: resolvedStoreId,
+      pageType,
+      path: currentPath,
+    });
 
     const findMatchingCustomForm = (forms: any[], codeOrId: string) => {
       if (!Array.isArray(forms) || forms.length === 0) return null;

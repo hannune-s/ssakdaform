@@ -11,6 +11,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { trackStoreVisit } from '@/lib/visitTracker';
 
 export interface HanookPost {
   id: number;
@@ -87,6 +88,11 @@ export default function HanookMiniBlogPage() {
 
   useEffect(() => {
     loadHanookData();
+    trackStoreVisit({
+      targetStoreId: 'j00337',
+      pageType: 'blog',
+      path: '/hanook',
+    });
 
     const existingManifest = document.querySelector('link[rel="manifest"]');
     if (existingManifest) {

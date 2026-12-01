@@ -16,11 +16,16 @@ import {
   Image as ImageIcon,
   Calendar,
   Save,
-  X
+  X,
+  BarChart3,
+  BookOpen,
+  RefreshCw,
+  QrCode
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
 import { verifyPassword, hashPassword } from '@/lib/passwordCrypto';
+import type { VisitLogData } from '@/lib/visitTracker';
 import {
   DEFAULT_HANOOK_CONFIG,
   HanookConfig,
@@ -139,10 +144,17 @@ export default function HanookAdminPage() {
   const [isCompressing, setIsCompressing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // 상단 미니홈피 소개글 설정 열기/닫기
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
+  // 상단/좌측 메뉴 탭: 'posts' (이야기 관리) | 'stats' (접속 통계) | 'config' (소개글 설정)
+  const [activeMenu, setActiveMenu] = useState<'posts' | 'stats' | 'config'>('posts');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
+
+  // 방문자 접속 통계 상태
+  const [visitLogs, setVisitLogs] = useState<Array<{ id: string; submitted_at: string; data: VisitLogData }>>([]);
+  const [isLoadingStats, setIsLoadingStats] = useState(false);
+  const [statsPeriod, setStatsPeriod] = useState<'today' | '7days' | 'all'>('today');
+  const [statsPageFilter, setStatsPageFilter] = useState<'all' | 'store_qr' | 'blog'>('all');
+  const [excludeAdminVisits, setExcludeAdminVisits] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -159,10 +171,40 @@ export default function HanookAdminPage() {
       ) {
         setIsUnlocked(true);
       }
+      // 어드민에 접속한 기기는 관리자 기기로 표시해 통계에서 구분 가능하도록 저장
+      localStorage.setItem('hanook_exclude_my_device', '1');
     } catch {}
 
     loadData();
+    loadVisitStats();
   }, []);
+
+  async function loadVisitStats() {
+    setIsLoadingStats(true);
+    try {
+      const { data: rows } = await supabase
+        .from('ssakdaform_responses')
+        .select('id, submitted_at, data')
+        .eq('store_id', '__hq__')
+        .eq('form_id', '__visit_log__')
+        .order('submitted_at', { ascending: false })
+        .limit(500);
+
+      const jRows = (rows || [])
+        .filter((r: any) => r?.data?.targetStoreId === 'j00337')
+        .map((r: any) => ({
+          id: String(r.id),
+          submitted_at: r.submitted_at || r.data?.visitedAt || new Date().toISOString(),
+          data: r.data as VisitLogData,
+        }));
+
+      setVisitLogs(jRows);
+    } catch (err) {
+      console.error('Failed to load visit stats:', err);
+    } finally {
+      setIsLoadingStats(false);
+    }
+  }
 
   async function loadData() {
     setIsLoading(true);
@@ -427,127 +469,493 @@ export default function HanookAdminPage() {
     );
   }
 
+  // 접속 통계 필터 계산
+  const filteredVisits = visitLogs.filter((row) => {
+    const d = row.data;
+    if (!d) return false;
+    if (excludeAdminVisits && d.isAdmin) return false;
+    if (statsPageFilter === 'store_qr' && d.pageType === 'blog') return false;
+    if (statsPageFilter === 'blog' && d.pageType !== 'blog') return false;
+
+    const visitDate = new Date(row.submitted_at);
+    const now = new Date();
+    if (statsPeriod === 'today') {
+      return (
+        visitDate.getFullYear() === now.getFullYear() &&
+        visitDate.getMonth() === now.getMonth() &&
+        visitDate.getDate() === now.getDate()
+      );
+    }
+    if (statsPeriod === '7days') {
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(now.getDate() - 6);
+      sevenDaysAgo.setHours(0, 0, 0, 0);
+      return visitDate >= sevenDaysAgo;
+    }
+    return true;
+  });
+
+  const totalVisitCount = filteredVisits.length;
+  const uniqueVisitorCount = new Set(
+    filteredVisits.map((v) => v.data?.visitorId || v.id)
+  ).size;
+  const storeQrVisits = filteredVisits.filter((v) => v.data?.pageType !== 'blog').length;
+  const blogVisits = filteredVisits.filter((v) => v.data?.pageType === 'blog').length;
+  const pcCount = filteredVisits.filter((v) => v.data?.channel === 'PC Web').length;
+  const mobileCount = filteredVisits.filter((v) => v.data?.channel === 'Mobile Web').length;
+  const appCount = filteredVisits.filter((v) => v.data?.channel === 'App').length;
+  const pct = (n: number) => (totalVisitCount > 0 ? Math.round((n / totalVisitCount) * 100) : 0);
+
+  const periodLabel =
+    statsPeriod === 'today' ? '오늘' : statsPeriod === '7days' ? '최근 7일' : '전체';
+
+  const formatVisitDateTime = (isoStr: string) => {
+    try {
+      const d = new Date(isoStr);
+      return d.toLocaleString('ko-KR', {
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      });
+    } catch {
+      return isoStr;
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#2C221E] pb-16">
-      {/* 상단 관리 헤더 */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-3.5 sm:px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Link
-              href="/hanook"
-              className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors shrink-0"
-              title="미니블로그로 돌아가기"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-sm sm:text-base font-black text-[#3B0764] truncate">
-              HANOOK 어드민
-            </h1>
+    <div className="min-h-screen bg-[#F6F7F9] text-[#2C221E] flex flex-col md:flex-row">
+      {/* 좌측 고정 사이드바 메뉴 (PC: 왼쪽 고정 / 모바일: 상단 가로 메뉴바 - 햄버거 없음) */}
+      <aside className="w-full md:w-[235px] bg-white border-b md:border-b-0 md:border-r border-gray-200 shrink-0 md:min-h-screen md:sticky md:top-0 md:h-screen flex flex-col">
+        {/* 브랜드 타이틀 */}
+        <div className="px-5 py-4 md:py-5 flex items-center justify-between md:justify-start gap-2.5 border-b md:border-b-0 border-gray-100">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-[#059669]/10 text-[#059669] flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
+            </div>
+            <span className="text-[16px] font-black text-[#047857] tracking-tight">
+              HANOOK Admin
+            </span>
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsConfigOpen(!isConfigOpen)}
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11.5px] sm:text-xs font-bold transition-colors whitespace-nowrap"
-            >
-              <Settings className="w-3.5 h-3.5 shrink-0" />
-              <span>소개글 설정</span>
-            </button>
-            <Link
-              href="/hanook"
-              target="_blank"
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-100 text-[#4C1D95] hover:bg-[#5B21B6] hover:text-white text-[11.5px] sm:text-xs font-extrabold transition-colors whitespace-nowrap"
-            >
-              <span>고객 화면</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            </Link>
-          </div>
+          <Link
+            href="/hanook"
+            target="_blank"
+            className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#059669] text-white text-[11px] font-extrabold"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>블로그 보기</span>
+          </Link>
         </div>
-      </header>
 
-      <div className="max-w-2xl mx-auto px-4 pt-6 space-y-6">
-        {/* 1. 미니홈피 상단 타이틀/소개글 설정 (접기/펼치기) */}
-        {isConfigOpen && (
-          <section className="bg-white rounded-3xl p-6 border-2 border-purple-200 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-[#3B0764] flex items-center gap-1.5">
-                <Settings className="w-4 h-4" />
-                <span>미니홈피 상단 프로필 & 소개글 설정</span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsConfigOpen(false)}
-                className="text-xs font-bold text-gray-400 hover:text-gray-700"
-              >
-                닫기 ✕
-              </button>
-            </div>
+        {/* PC 상단 바로가기 버튼 (두번째 참고 이미지의 초록 바로가기 버튼 스타일) */}
+        <div className="hidden md:block px-4 pb-4 space-y-2">
+          <Link
+            href="/hanook"
+            target="_blank"
+            className="w-full py-2.5 px-3 rounded-xl bg-[#00C73C] hover:bg-[#00B035] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>꽃육점 블로그 바로가기</span>
+          </Link>
+          <Link
+            href="/store/j00337"
+            target="_blank"
+            className="w-full py-2 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-[#4C1D95] border border-purple-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>매장 QR 싹다폼 열기</span>
+          </Link>
+        </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* 메뉴 리스트 (PC 세로 / 모바일 가로 나열) */}
+        <nav className="px-3 py-2 md:py-1 flex flex-row md:flex-col gap-1.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveMenu('posts')}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
+              activeMenu === 'posts'
+                ? 'bg-[#E6F9EC] text-[#059669]'
+                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>이야기 관리</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenu('stats');
+              loadVisitStats();
+            }}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
+              activeMenu === 'stats'
+                ? 'bg-[#E6F9EC] text-[#059669]'
+                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span>접속 통계</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMenu('config')}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
+              activeMenu === 'config'
+                ? 'bg-[#E6F9EC] text-[#059669]'
+                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Settings className="w-4 h-4 shrink-0" />
+            <span>소개글 설정</span>
+          </button>
+        </nav>
+
+        <div className="hidden md:block mt-auto p-4 border-t border-gray-100 text-[11px] text-gray-400 font-medium">
+          꽃육점-HANOOK 통합 관리자
+        </div>
+      </aside>
+
+      {/* 우측 메인 콘텐츠 영역 */}
+      <main className="flex-1 min-w-0 px-4 sm:px-8 py-6 sm:py-8 pb-20">
+        {/* === 메뉴 1: 📊 방문자 접속 통계 === */}
+        {activeMenu === 'stats' && (
+          <div className="max-w-5xl mx-auto space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">
-                  메인 제목 (예: 꽃육점-HANOOK)
-                </label>
-                <input
-                  type="text"
-                  value={config.blogTitle}
-                  onChange={e => setConfig({ ...config, blogTitle: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm font-bold"
-                  placeholder="꽃육점-HANOOK"
-                />
+                <h1 className="text-2xl font-black text-gray-900 tracking-tight">
+                  방문자 접속 통계
+                </h1>
+                <p className="text-xs sm:text-sm text-gray-500 mt-1 font-medium">
+                  매장 유리창 QR · 싹다폼(<code>/store/j00337</code>)과 꽃육점 미니블로그(<code>/hanook</code>) 실시간 접속 현황입니다.
+                </p>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">
-                  제목 위 작은 한 줄 문구
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 bg-white px-3 py-2 rounded-xl border border-gray-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={excludeAdminVisits}
+                    onChange={(e) => setExcludeAdminVisits(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-[#00C73C]"
+                  />
+                  <span>내 기기(관리자) 방문 제외</span>
                 </label>
-                <input
-                  type="text"
-                  value={config.topCaption || ''}
-                  onChange={e => setConfig({ ...config, topCaption: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
-                  placeholder="정성을 다듬어 온기를 내어놓는 곳"
-                />
+
+                <button
+                  type="button"
+                  onClick={loadVisitStats}
+                  disabled={isLoadingStats}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-extrabold text-gray-700 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStats ? 'animate-spin' : ''}`} />
+                  <span>새로고침</span>
+                </button>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">
-                상단 소개글 (펜글씨·명조 감성 문구)
-              </label>
-              <textarea
-                rows={4}
-                value={config.introText}
-                onChange={e => setConfig({ ...config, introText: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm leading-relaxed"
-              />
+            {/* 기간 & 페이지 필터 버튼 (두번째 이미지 스타일) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {(
+                  [
+                    { key: 'today', label: '오늘' },
+                    { key: '7days', label: '최근 7일' },
+                    { key: 'all', label: '전체' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatsPeriod(tab.key)}
+                    className={`px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-extrabold transition-all ${
+                      statsPeriod === tab.key
+                        ? 'bg-[#00C73C] text-white shadow-xs'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { key: 'all', label: '전체 링크' },
+                    { key: 'store_qr', label: '매장 QR · 싹다폼' },
+                    { key: 'blog', label: '미니블로그' },
+                  ] as const
+                ).map((pTab) => (
+                  <button
+                    key={pTab.key}
+                    type="button"
+                    onClick={() => setStatsPageFilter(pTab.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border ${
+                      statsPageFilter === pTab.key
+                        ? 'bg-gray-900 text-white border-gray-900'
+                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    {pTab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={handleSaveConfig}
-                disabled={isSavingConfig}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#5B21B6] hover:bg-[#3B0764] text-white text-xs font-extrabold transition-colors shadow-xs"
-              >
-                {configSaved ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>저장 완료!</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    <span>프로필 설정 저장</span>
-                  </>
-                )}
-              </button>
+            {/* 상단 요약 카드 3개 (좌측 컬러 바 디자인) */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* 카드 1: 총 방문자 */}
+              <div className="bg-white rounded-2xl p-5 shadow-xs border border-gray-100 border-l-4 border-l-[#00C73C]">
+                <p className="text-xs font-bold text-gray-500">
+                  {periodLabel} 총 접속 수 (순방문자 {uniqueVisitorCount}명)
+                </p>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-4xl font-black text-[#00A832] tracking-tight">
+                    {totalVisitCount}
+                  </span>
+                  <span className="text-sm font-bold text-gray-600">회</span>
+                </div>
+              </div>
+
+              {/* 카드 2: QR·싹다폼 vs 블로그 */}
+              <div className="bg-white rounded-2xl p-5 shadow-xs border border-gray-100 border-l-4 border-l-amber-400">
+                <p className="text-xs font-bold text-gray-500">
+                  방문 페이지 구분 ({periodLabel})
+                </p>
+                <div className="mt-3 space-y-1.5 text-xs font-bold">
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700">매장 QR · 싹다폼</span>
+                    <span className="text-amber-600 font-extrabold text-sm">
+                      {storeQrVisits}회 ({pct(storeQrVisits)}%)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700">꽃육점 미니블로그</span>
+                    <span className="text-[#5B21B6] font-extrabold text-sm">
+                      {blogVisits}회 ({pct(blogVisits)}%)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 카드 3: 유입 경로 */}
+              <div className="bg-white rounded-2xl p-5 shadow-xs border border-gray-100 border-l-4 border-l-emerald-500">
+                <p className="text-xs font-bold text-gray-500">
+                  유입 경로 ({periodLabel})
+                </p>
+                <div className="mt-2.5 space-y-1 text-xs font-bold">
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700">Mobile Web</span>
+                    <span className="text-[#059669] font-extrabold">
+                      {mobileCount}회 ({pct(mobileCount)}%)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700">App (홈화면 추가)</span>
+                    <span className="text-sky-600 font-extrabold">
+                      {appCount}회 ({pct(appCount)}%)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700">PC Web</span>
+                    <span className="text-gray-700 font-extrabold">
+                      {pcCount}회 ({pct(pcCount)}%)
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
-          </section>
+
+            {/* 최근 접속 기록 테이블 */}
+            <div className="bg-white rounded-2xl shadow-xs border border-gray-200/80 overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <h2 className="text-[15px] font-black text-gray-900">
+                  최근 접속 기록 ({periodLabel} · 최근 {Math.min(filteredVisits.length, 30)}건)
+                </h2>
+                <span className="text-[11px] text-gray-400 font-semibold">
+                  실시간 자동 집계
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[620px]">
+                  <thead className="bg-gray-50/80 border-b border-gray-100">
+                    <tr className="text-[12px] font-bold text-gray-500">
+                      <th className="px-5 py-3">접속 시간</th>
+                      <th className="px-4 py-3">유입 기기</th>
+                      <th className="px-4 py-3">유입 출처</th>
+                      <th className="px-4 py-3">방문 구분</th>
+                      <th className="px-5 py-3">접속 상세경로</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 text-[13px]">
+                    {isLoadingStats ? (
+                      <tr>
+                        <td colSpan={5} className="px-5 py-10 text-center text-gray-400 text-xs font-medium">
+                          접속 통계를 불러오는 중입니다...
+                        </td>
+                      </tr>
+                    ) : filteredVisits.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-5 py-12 text-center text-gray-400 text-xs font-medium">
+                          아직 기록된 고객 접속 내역이 없습니다.
+                          <br />
+                          <span className="text-[11px] text-gray-400 mt-1 inline-block">
+                            손님이 매장 유리창 QR이나 싹다폼·블로그 링크로 접속하면 이곳에 실시간으로 기록됩니다.
+                          </span>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredVisits.slice(0, 30).map((row) => {
+                        const d = row.data;
+                        const vc = Number(d.visitCount || 1);
+                        const isRevisit = vc > 1;
+                        return (
+                          <tr key={row.id} className="hover:bg-gray-50/70 transition-colors">
+                            <td className="px-5 py-3.5 text-gray-600 font-medium whitespace-nowrap">
+                              {formatVisitDateTime(row.submitted_at)}
+                            </td>
+                            <td className="px-4 py-3.5 font-extrabold whitespace-nowrap">
+                              <span
+                                className={
+                                  d.channel === 'App'
+                                    ? 'text-sky-600'
+                                    : d.channel === 'Mobile Web'
+                                      ? 'text-gray-900'
+                                      : 'text-gray-700'
+                                }
+                              >
+                                {d.channel || 'Mobile Web'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-gray-700 font-semibold whitespace-nowrap">
+                              {d.referrer || 'QR / 직접접속'}
+                              {d.isAdmin && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 text-[10px] font-bold">
+                                  관리자
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              {isRevisit ? (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                                  재방문 ({vc}회)
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/70 text-[11px] font-extrabold">
+                                  첫 방문
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3.5 text-gray-500 font-mono text-xs whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold ${
+                                    d.pageType === 'blog'
+                                      ? 'bg-purple-50 text-[#5B21B6]'
+                                      : 'bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {d.pageType === 'blog' ? '블로그' : '매장QR'}
+                                </span>
+                                <span>{d.path || '/store/j00337'}</span>
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         )}
 
-        {/* 2. 오늘의 이야기 글쓰기 / 수정 박스 */}
-        <section className="bg-white rounded-3xl p-6 border border-[#EAE2D6] shadow-sm">
+        {/* === 메뉴 2: ⚙️ 소개글 설정 === */}
+        {activeMenu === 'config' && (
+          <div className="max-w-2xl mx-auto">
+            <section className="bg-white rounded-3xl p-6 border border-gray-200 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+                <h2 className="text-lg font-black text-[#3B0764] flex items-center gap-2">
+                  <Settings className="w-5 h-5" />
+                  <span>미니블로그 상단 프로필 &amp; 소개글 설정</span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">
+                    메인 제목 (예: 꽃육점-HANOOK)
+                  </label>
+                  <input
+                    type="text"
+                    value={config.blogTitle}
+                    onChange={e => setConfig({ ...config, blogTitle: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm font-bold"
+                    placeholder="꽃육점-HANOOK"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">
+                    제목 위 작은 한 줄 문구
+                  </label>
+                  <input
+                    type="text"
+                    value={config.topCaption || ''}
+                    onChange={e => setConfig({ ...config, topCaption: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
+                    placeholder="정성을 다듬어 온기를 내어놓는 곳"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">
+                  상단 소개글 (펜글씨·명조 감성 문구)
+                </label>
+                <textarea
+                  rows={4}
+                  value={config.introText}
+                  onChange={e => setConfig({ ...config, introText: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm leading-relaxed"
+                />
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={handleSaveConfig}
+                  disabled={isSavingConfig}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#5B21B6] hover:bg-[#3B0764] text-white text-xs font-extrabold transition-colors shadow-xs"
+                >
+                  {configSaved ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>저장 완료!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>프로필 설정 저장</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* === 메뉴 3: ✏️ 이야기 올리기 & 관리 === */}
+        {activeMenu === 'posts' && (
+          <div className="max-w-2xl mx-auto space-y-6">
+            {/* 2. 오늘의 이야기 글쓰기 / 수정 박스 */}
+            <section className="bg-white rounded-3xl p-6 border border-[#EAE2D6] shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-black text-[#2C221E] flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-[#5B21B6]" />
@@ -763,7 +1171,9 @@ export default function HanookAdminPage() {
             </div>
           )}
         </section>
-      </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

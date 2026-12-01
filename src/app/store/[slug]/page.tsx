@@ -32,6 +32,7 @@ import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 import ShopLinkList from '@/app/components/ShopLinkList';
 import CustomerFormPage from '@/app/form/[id]/page';
+import { trackStoreVisit } from '@/lib/visitTracker';
 
 export default function StoreHubPage() {
   const params = useParams();
@@ -83,6 +84,13 @@ export default function StoreHubPage() {
   };
 
   useEffect(() => {
+    if (slug && slug !== 'demo') {
+      trackStoreVisit({
+        targetStoreId: slug,
+        pageType: 'store_qr',
+        path: `/store/${slug}`,
+      });
+    }
     async function loadStoreAndAccounts() {
       let resolvedStore: any = null;
 
