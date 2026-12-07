@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, BookOpen } from 'lucide-react';
 
 interface ShopLinkItem {
   title?: string;
@@ -153,17 +153,48 @@ export default function ShopLinkList({
         );
       }
 
+      if (blog) {
+        return (
+          <a
+            key={idx}
+            href={targetUrl}
+            target={isInternalForm ? "_self" : "_blank"}
+            rel="noreferrer"
+            className="w-full px-4 py-4 rounded-2xl bg-gradient-to-r from-[#F4ECFF] via-[#FAF6FF] to-[#ECE2FF] hover:from-[#EDE0FF] hover:to-[#E2D4FF] border-2 border-[#C4B5FD] hover:border-[#8B5CF6] shadow-[0_6px_18px_rgba(91,33,182,0.12)] hover:shadow-[0_8px_22px_rgba(91,33,182,0.18)] transition-all flex items-center justify-between gap-3 group hover:-translate-y-0.5 active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-white border border-purple-200/90 shadow-2xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <BookOpen className="w-5 h-5 text-[#5B21B6]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <p className="text-[15.5px] sm:text-[16px] font-black text-[#3B0764] tracking-tight break-keep leading-snug">
+                    {displayTitle}
+                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-purple-100 text-[#5B21B6] border border-purple-200 text-[10px] font-extrabold shrink-0">
+                    매장 이야기
+                  </span>
+                </div>
+                <p className="text-[12px] sm:text-[12.5px] font-bold text-[#6D28D9]/90 mt-1 break-keep leading-snug">
+                  {subtitle}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-0.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#6D28D9] group-hover:from-[#4C1D95] group-hover:to-[#5B21B6] text-white text-[12px] font-extrabold shadow-xs transition-all shrink-0">
+              <span>{actionLabel}</span>
+              <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            </div>
+          </a>
+        );
+      }
+
       return (
         <a
           key={idx}
           href={targetUrl}
           target={isInternalForm ? "_self" : "_blank"}
           rel="noreferrer"
-          className={`w-full px-3.5 sm:px-4 py-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 group active:scale-[0.99] ${
-            blog
-              ? 'bg-gradient-to-r from-[#F3E8FF] via-[#F8F2FF] to-[#EDE9FE] hover:from-[#E9D5FF] hover:to-[#DDD6FE] border-[#C4B5FD] shadow-2xs'
-              : 'bg-white hover:bg-purple-50/40 border-purple-200 shadow-2xs'
-          }`}
+          className="w-full px-3.5 sm:px-4 py-2.5 rounded-xl border bg-white hover:bg-purple-50/40 border-purple-200 shadow-2xs transition-all flex items-center justify-between gap-2 group active:scale-[0.99]"
         >
           <div className="min-w-0 flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
             <p className="text-[14px] sm:text-[14.5px] font-black text-[#3B0764] tracking-tight break-keep">
