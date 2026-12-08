@@ -55,31 +55,39 @@ export default function HanookMiniBlogPage() {
   const [installGuideType, setInstallGuideType] = useState<
     'none' | 'samsung' | 'ios' | 'chrome' | 'kakao-ios' | 'standalone-chrome'
   >('none');
-  const detailSectionRef = useRef<HTMLDivElement>(null);
+  const savedScrollYRef = useRef<number>(0);
 
   const handleOpenPost = (post: HanookPost) => {
+    if (typeof window !== 'undefined') {
+      savedScrollYRef.current = window.scrollY;
+      window.history.pushState({ hanookPostId: post.id }, '', `#post-${post.id}`);
+    }
     setSelectedPost(post);
     if (typeof window !== 'undefined') {
-      window.history.pushState({ hanookPostId: post.id }, '', `#post-${post.id}`);
-      setTimeout(() => {
-        if (detailSectionRef.current) {
-          detailSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 60);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const restoreListPosition = () => {
+    setSelectedPost(null);
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: savedScrollYRef.current, behavior: 'auto' });
+      });
     }
   };
 
   const handleClosePost = () => {
-    setSelectedPost(null);
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#post-')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
+    restoreListPosition();
   };
 
   useEffect(() => {
     const onPopState = () => {
       if (!window.location.hash.startsWith('#post-')) {
-        setSelectedPost(null);
+        restoreListPosition();
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -326,6 +334,60 @@ export default function HanookMiniBlogPage() {
       </header>
 
       <div className="max-w-5xl mx-auto px-3.5 sm:px-8 pt-5 sm:pt-10">
+        {selectedPost ? (
+          /* 1번 방식: 클릭 즉시 스크롤 이동 없이 바로 열리는 단독 읽기 화면 */
+          <div className="max-w-3xl mx-auto">
+            <div className="flex items-center justify-between mb-4 px-1">
+              <button
+                type="button"
+                onClick={handleClosePost}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#E8DEC9] hover:bg-[#DFD2BA] border border-[#C5B59C] text-[#2C241D] text-xs font-bold transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>목록으로</span>
+              </button>
+              <span className="text-xs text-[#7A6F63] tracking-[0.08em]">
+                {formatDate(selectedPost.created_at, selectedPost.dateLabel)}
+              </span>
+            </div>
+
+            <article className="bg-[#FDFBF7] rounded-2xl overflow-hidden border border-[#D4C5B0] shadow-[0_10px_30px_rgba(55,42,28,0.09)]">
+              {selectedPost.imageUrl && (
+                <div className="w-full bg-[#EFE9DE] border-b border-[#EAE0D0]">
+                  <img
+                    src={selectedPost.imageUrl}
+                    alt={selectedPost.title || '꽃육점 사진'}
+                    className="w-full max-h-[640px] object-contain mx-auto"
+                  />
+                </div>
+              )}
+
+              <div className="p-6 sm:p-9">
+                {selectedPost.title && (
+                  <h2 className="text-xl sm:text-2xl text-[#1C1612] leading-snug tracking-[0.02em] font-bold mb-4 break-keep">
+                    {selectedPost.title}
+                  </h2>
+                )}
+
+                <p className="text-[15px] sm:text-[16px] text-[#352E28] leading-[2.05] tracking-[0.02em] whitespace-pre-line font-normal break-keep">
+                  {selectedPost.content}
+                </p>
+
+                <div className="mt-8 pt-4 border-t border-[#EAE0D0] flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleClosePost}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#C5B7A3] bg-[#EFE7DA] hover:bg-[#E4D8C5] text-[#2C241D] text-xs font-bold transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>목록으로 돌아가기</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+        ) : (
+          <>
         {/* 상단 메인 소개 영역 (원래 베이지 톤 그대로 유지) */}
         <section className="relative rounded-2xl overflow-hidden bg-[#F7F2E9] border border-[#E3D9C8] px-5 py-8 sm:px-12 sm:py-12 shadow-[0_10px_30px_rgba(60,46,33,0.05)] mb-9 sm:mb-12">
           {/* 은은한 창살 & 햇살 나뭇잎 그림자 */}
@@ -370,81 +432,14 @@ export default function HanookMiniBlogPage() {
         </section>
 
         {/* 갤러리 앨범 헤더 */}
-        <div
-          ref={detailSectionRef}
-          className="scroll-mt-16 flex items-center justify-between mb-6 px-1 border-b border-[#D5C7B2] pb-2.5"
-        >
-          <div className="flex items-center gap-3">
-            {selectedPost && (
-              <button
-                type="button"
-                onClick={handleClosePost}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#E8DEC9] hover:bg-[#DFD2BA] border border-[#C5B59C] text-[#2C241D] text-xs font-bold transition-colors"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>전체 목록</span>
-              </button>
-            )}
-            <h2 className="text-[14.5px] sm:text-[15.5px] text-[#2C241D] tracking-[0.14em] font-bold">
-              소소한 기록
-            </h2>
-          </div>
+        <div className="flex items-center justify-between mb-6 px-1 border-b border-[#D5C7B2] pb-2.5">
+          <h2 className="text-[14.5px] sm:text-[15.5px] text-[#2C241D] tracking-[0.14em] font-bold">
+            소소한 기록
+          </h2>
           <span className="text-[10.5px] text-[#786B5D] tracking-[0.16em]">
             HANOOK GALLERY
           </span>
         </div>
-
-        {/* 본화면에서 자연스럽게 펼쳐지는 선택된 게시물 상세 영역 */}
-        {selectedPost && (
-          <article className="mb-10 bg-[#FDFBF7] rounded-2xl overflow-hidden border border-[#D4C5B0] shadow-[0_10px_30px_rgba(55,42,28,0.09)] transition-all">
-            <div className="px-5 sm:px-8 py-4 border-b border-[#EAE0D0] bg-[#F7F2E9] flex items-center justify-between">
-              <span className="text-xs text-[#7A6F63] tracking-[0.08em]">
-                {formatDate(selectedPost.created_at, selectedPost.dateLabel)}
-              </span>
-              <button
-                type="button"
-                onClick={handleClosePost}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-[#C8BBA7] bg-[#FDFBF7] hover:bg-[#EFE7DA] text-[#3A3129] text-xs font-bold transition-colors"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>목록으로 접기</span>
-              </button>
-            </div>
-
-            {selectedPost.imageUrl && (
-              <div className="w-full bg-[#EFE9DE] border-b border-[#EAE0D0]">
-                <img
-                  src={selectedPost.imageUrl}
-                  alt={selectedPost.title || '꽃육점 사진'}
-                  className="w-full max-h-[600px] object-contain mx-auto"
-                />
-              </div>
-            )}
-
-            <div className="p-6 sm:p-9">
-              {selectedPost.title && (
-                <h3 className="text-xl sm:text-2xl text-[#1C1612] leading-snug tracking-[0.02em] font-bold mb-4 break-keep">
-                  {selectedPost.title}
-                </h3>
-              )}
-
-              <p className="text-[15px] sm:text-[16px] text-[#352E28] leading-[2.05] tracking-[0.02em] whitespace-pre-line font-normal break-keep">
-                {selectedPost.content}
-              </p>
-
-              <div className="mt-8 pt-4 border-t border-[#EAE0D0] flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleClosePost}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#C5B7A3] bg-[#EFE7DA] hover:bg-[#E4D8C5] text-[#2C241D] text-xs font-bold transition-colors"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>목록으로 돌아가기</span>
-                </button>
-              </div>
-            </div>
-          </article>
-        )}
 
         {/* 로딩 상태 */}
         {isLoading ? (
@@ -473,16 +468,11 @@ export default function HanookMiniBlogPage() {
           /* 라틀리에 드 송 스타일 앨범/갤러리 그리드 (모바일 2열, 태블릿 3열, PC 4열) */
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-6">
             {posts.map(post => {
-              const isSelected = selectedPost?.id === post.id;
               return (
                 <article
                   key={post.id}
-                  onClick={() => (isSelected ? handleClosePost() : handleOpenPost(post))}
-                  className={`group cursor-pointer flex flex-col bg-[#FDFBF7] rounded-xl overflow-hidden border transition-all ${
-                    isSelected
-                      ? 'border-[#7A6651] ring-2 ring-[#C5B59C] shadow-[0_8px_24px_rgba(55,42,28,0.14)]'
-                      : 'border-[#D4C5B0] hover:border-[#9E8C75] shadow-[0_6px_20px_rgba(55,42,28,0.08)] hover:shadow-[0_12px_28px_rgba(55,42,28,0.14)]'
-                  }`}
+                  onClick={() => handleOpenPost(post)}
+                  className="group cursor-pointer flex flex-col bg-[#FDFBF7] rounded-xl overflow-hidden border border-[#D4C5B0] hover:border-[#9E8C75] shadow-[0_6px_20px_rgba(55,42,28,0.08)] hover:shadow-[0_12px_28px_rgba(55,42,28,0.14)] transition-all"
                 >
                   {/* 정사각형 앨범 썸네일 영역 (테두리 여백 없이 원래처럼 꽉 차게) */}
                   <div className="relative aspect-square w-full overflow-hidden bg-[#EBE4D8] border-b border-[#EAE0D0]">
@@ -525,6 +515,8 @@ export default function HanookMiniBlogPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
 
         {/* 하단 푸터 */}
