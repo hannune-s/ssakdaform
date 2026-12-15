@@ -16,6 +16,7 @@ import NoticesPage from './notices/page';
 import InquiryPage from './inquiry/page';
 import DashboardWidget from './components/DashboardWidget';
 import SalePushManager from './components/SalePushManager';
+import RegularCustomerManager from './components/RegularCustomerManager';
 import { getActiveStoreId, getLoggedInStore, clearLoggedInStore } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 
@@ -435,11 +436,19 @@ export default function AdminHub() {
             >특가푸시</button>
           </div>
           
-          {/* 2번 줄: 현황 3종 (간편폼접수 / 택배접수 / 이력서접수) */}
+          {/* 2번 줄: 단골관리 / 간편폼접수 / 택배접수 / 이력서접수 */}
           <div className="flex flex-row justify-center gap-1.5 sm:gap-2.5 w-full">
             <button
+              onClick={() => setActiveTab('regulars')}
+              className={`flex-1 max-w-[140px] px-1.5 py-2 sm:px-4 sm:py-2 rounded-full text-[12px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
+                activeTab === 'regulars'
+                  ? 'bg-amber-600 text-white shadow-md shadow-amber-900/15'
+                  : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100/80 border border-amber-200 shadow-sm'
+              }`}
+            >단골관리</button>
+            <button
               onClick={() => setActiveTab('custom')}
-              className={`flex-1 max-w-[140px] px-2 py-2 sm:px-4 sm:py-2 rounded-full text-[12.5px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
+              className={`flex-1 max-w-[140px] px-1.5 py-2 sm:px-4 sm:py-2 rounded-full text-[12px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
                 activeTab === 'custom' 
                   ? 'bg-[#5B21B6] text-white shadow-md shadow-purple-900/15' 
                   : 'bg-purple-50/70 text-[#4C1D95] hover:bg-purple-100/70 border border-purple-200 shadow-sm'
@@ -447,7 +456,7 @@ export default function AdminHub() {
             >간편폼접수</button>
             <button
               onClick={() => setActiveTab('delivery')}
-              className={`flex-1 max-w-[140px] px-2 py-2 sm:px-4 sm:py-2 rounded-full text-[12.5px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
+              className={`flex-1 max-w-[140px] px-1.5 py-2 sm:px-4 sm:py-2 rounded-full text-[12px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
                 activeTab === 'delivery' 
                   ? 'bg-[#5B21B6] text-white shadow-md shadow-purple-900/15' 
                   : 'bg-purple-50/70 text-[#4C1D95] hover:bg-purple-100/70 border border-purple-200 shadow-sm'
@@ -455,7 +464,7 @@ export default function AdminHub() {
             >택배접수</button>
             <button
               onClick={() => setActiveTab('resume')}
-              className={`flex-1 max-w-[140px] px-2 py-2 sm:px-4 sm:py-2 rounded-full text-[12.5px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
+              className={`flex-1 max-w-[140px] px-1.5 py-2 sm:px-4 sm:py-2 rounded-full text-[12px] sm:text-[14px] font-bold transition-all whitespace-nowrap tracking-tight ${
                 activeTab === 'resume' 
                   ? 'bg-emerald-600 text-white shadow-md' 
                   : 'bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70 border border-emerald-200 shadow-sm'
@@ -486,6 +495,7 @@ export default function AdminHub() {
         {activeTab === 'dashboard' && <DashboardWidget setActiveTab={setActiveTab} />}
         {activeTab === 'builder' && <FormBuilder />}
         {activeTab === 'salepush' && <SalePushManager />}
+        {activeTab === 'regulars' && <RegularCustomerManager externalSearchQuery={searchQuery} />}
         {activeTab === 'delivery' && <DeliveryList searchQuery={searchQuery} />}
         {activeTab === 'reservation' && <ReservationList searchQuery={searchQuery} />}
         {activeTab === 'order' && <OrderList searchQuery={searchQuery} />}

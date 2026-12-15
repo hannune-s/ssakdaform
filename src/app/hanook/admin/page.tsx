@@ -20,7 +20,11 @@ import {
   BarChart3,
   BookOpen,
   RefreshCw,
-  QrCode
+  QrCode,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ShieldCheck
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
@@ -144,8 +148,24 @@ export default function HanookAdminPage() {
   const [isCompressing, setIsCompressing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // 상단/좌측 메뉴 탭: 'posts' (이야기 관리) | 'stats' (접속 통계) | 'config' (소개글 설정)
-  const [activeMenu, setActiveMenu] = useState<'posts' | 'stats' | 'config'>('posts');
+  // 관리자 비밀번호 상태 (Supabase __hanook_admin_auth__ 에 SHA-256 해시로 저장)
+  const [authRowId, setAuthRowId] = useState<string | number | null>(null);
+  const [customPinHash, setCustomPinHash] = useState<string | null>(null);
+  const [pinUpdatedAt, setPinUpdatedAt] = useState<string | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+
+  // 비밀번호 변경 폼 상태
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [showPinText, setShowPinText] = useState(false);
+  const [pinChangeError, setPinChangeError] = useState('');
+  const [pinChangeSuccess, setPinChangeSuccess] = useState('');
+  const [isSavingPin, setIsSavingPin] = useState(false);
+
+  // 상단/좌측 메뉴 탭: 'posts' (이야기 관리) | 'stats' (접속 통계) | 'config' (소개글 설정) | 'password' (비밀번호 변경)
+  const [activeMenu, setActiveMenu] = useState<'posts' | 'stats' | 'config' | 'password'>('posts');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
 
@@ -216,6 +236,13 @@ export default function HanookAdminPage() {
         .order('submitted_at', { ascending: false });
 
       if (rows && rows.length > 0) {
+        const authRow = rows.find((r: any) => r.form_id === '__hanook_admin_auth__');
+        if (authRow?.data?.pinHash) {
+          setAuthRowId(authRow.id);
+          setCustomPinHash(String(authRow.data.pinHash));
+          setPinUpdatedAt(authRow.data.updatedAt || authRow.submitted_at || null);
+        }
+
         const cfgRow = rows.find((r: any) => r.form_id === '__hanook_config__');
         if (cfgRow) {
           setConfigRowId(cfgRow.id);
@@ -247,6 +274,7 @@ export default function HanookAdminPage() {
     } catch (err) {
       console.error('Load error:', err);
     } finally {
+      setAuthLoaded(true);
       setIsLoading(false);
     }
   }
@@ -260,14 +288,130 @@ export default function HanookAdminPage() {
       return;
     }
 
-    const inputLowerHash = await hashPassword(trimmed.toLowerCase());
+    setIsUnlocking(true);
+    try {
+      let targetHash = customPinHash || HANOOK_ADMIN_HASH;
 
-    if (inputLowerHash === HANOOK_ADMIN_HASH) {
-      sessionStorage.setItem('hanook_admin_unlocked', 'true');
-      setIsUnlocked(true);
-    } else {
-      setPinError('비밀번호가 일치하지 않습니다.');
+      // 아직 DB 인증 정보가 로드되기 전 제출한 경우 즉시 최신 해시 조회
+      if (!authLoaded) {
+        const { data: authRows } = await supabase
+          .from('ssakdaform_responses')
+          .select('id, data, submitted_at')
+          .eq('store_id', 'hanook')
+          .eq('form_id', '__hanook_admin_auth__')
+          .order('submitted_at', { ascending: false })
+          .limit(1);
+
+        const latest = authRows?.[0];
+        if (latest?.data?.pinHash) {
+          setAuthRowId(latest.id);
+          setCustomPinHash(String(latest.data.pinHash));
+          setPinUpdatedAt(latest.data.updatedAt || latest.submitted_at || null);
+          targetHash = String(latest.data.pinHash);
+        }
+        setAuthLoaded(true);
+      }
+
+      const inputLowerHash = await hashPassword(trimmed.toLowerCase());
+
+      if (inputLowerHash === targetHash) {
+        sessionStorage.setItem('hanook_admin_unlocked', 'true');
+        setPinInput('');
+        setIsUnlocked(true);
+      } else {
+        setPinError('비밀번호가 일치하지 않습니다.');
+      }
+    } catch {
+      setPinError('인증 확인 중 오류가 발생했습니다. 다시 시도해 주세요.');
+    } finally {
+      setIsUnlocking(false);
     }
+  };
+
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinChangeError('');
+    setPinChangeSuccess('');
+
+    const cur = currentPinInput.trim();
+    const nextPin = newPinInput.replace(/\D/g, '');
+    const confirmPin = confirmPinInput.replace(/\D/g, '');
+
+    if (!cur) {
+      setPinChangeError('현재 비밀번호를 입력해 주세요.');
+      return;
+    }
+
+    if (!/^\d{4}$/.test(nextPin)) {
+      setPinChangeError('새 비밀번호는 숫자 4자리로 입력해 주세요.');
+      return;
+    }
+
+    if (nextPin !== confirmPin) {
+      setPinChangeError('새 비밀번호와 확인 번호가 일치하지 않습니다.');
+      return;
+    }
+
+    setIsSavingPin(true);
+    try {
+      const activeHash = customPinHash || HANOOK_ADMIN_HASH;
+      const curHash = await hashPassword(cur.toLowerCase());
+      if (curHash !== activeHash) {
+        setPinChangeError('현재 비밀번호가 일치하지 않습니다.');
+        return;
+      }
+
+      const newHash = await hashPassword(nextPin);
+      const updatedAt = new Date().toISOString();
+      const authPayload = {
+        pinHash: newHash,
+        isFourDigitPin: true,
+        updatedAt
+      };
+
+      if (authRowId) {
+        const { error } = await supabase
+          .from('ssakdaform_responses')
+          .update({ data: authPayload })
+          .eq('id', authRowId);
+        if (error) throw error;
+      } else {
+        const { data: inserted, error } = await supabase
+          .from('ssakdaform_responses')
+          .insert([
+            {
+              store_id: 'hanook',
+              form_id: '__hanook_admin_auth__',
+              status: '보안설정',
+              data: authPayload
+            }
+          ])
+          .select('*')
+          .maybeSingle();
+        if (error) throw error;
+        if (inserted) setAuthRowId(inserted.id);
+      }
+
+      setCustomPinHash(newHash);
+      setPinUpdatedAt(updatedAt);
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setConfirmPinInput('');
+      setPinChangeSuccess('숫자 4자리 비밀번호로 안전하게 변경되었습니다!');
+    } catch (err: any) {
+      setPinChangeError('비밀번호 저장 실패: ' + (err.message || '오류가 발생했습니다.'));
+    } finally {
+      setIsSavingPin(false);
+    }
+  };
+
+  const handleLockNow = () => {
+    try {
+      sessionStorage.removeItem('hanook_admin_unlocked');
+    } catch {}
+    setPinInput('');
+    setPinError('');
+    setIsUnlocked(false);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -421,6 +565,7 @@ export default function HanookAdminPage() {
   };
 
   if (!isUnlocked) {
+    const isFourDigitMode = Boolean(customPinHash);
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4">
         <div className="bg-white w-full max-w-sm rounded-3xl p-7 shadow-xl border border-[#EAE2D6]">
@@ -430,19 +575,29 @@ export default function HanookAdminPage() {
           <h1 className="text-xl font-black text-center text-[#2C221E]">
             HANOOK 미니블로그 관리
           </h1>
-          <p className="text-xs text-center text-[#8C7A6B] mt-1 mb-6">
-            사장님 전용 글쓰기 페이지입니다.
+          <p className="text-xs text-center text-[#8C7A6B] mt-1 mb-6 leading-relaxed">
+            사장님 전용 관리 페이지입니다.
             <br />
-            매장 어드민 비밀번호를 입력해 주세요.
+            {isFourDigitMode
+              ? '설정하신 숫자 4자리 비밀번호를 입력해 주세요.'
+              : '매장 어드민 비밀번호를 입력해 주세요.'}
           </p>
 
           <form onSubmit={handleUnlock} className="space-y-3">
             <input
               type="password"
+              inputMode={isFourDigitMode ? 'numeric' : 'text'}
+              pattern={isFourDigitMode ? '[0-9]*' : undefined}
+              maxLength={isFourDigitMode ? 4 : 32}
               value={pinInput}
-              onChange={e => setPinInput(e.target.value)}
-              placeholder="매장 비밀번호 입력"
-              className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-200 text-sm font-bold text-center"
+              onChange={e => {
+                const v = e.target.value;
+                setPinInput(isFourDigitMode ? v.replace(/\D/g, '').slice(0, 4) : v);
+              }}
+              placeholder={isFourDigitMode ? '숫자 4자리 비밀번호' : '매장 비밀번호 입력'}
+              className={`w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-200 font-bold text-center ${
+                isFourDigitMode ? 'text-lg tracking-[0.45em] placeholder:tracking-normal placeholder:text-sm' : 'text-sm'
+              }`}
               autoFocus
             />
             {pinError && (
@@ -450,9 +605,10 @@ export default function HanookAdminPage() {
             )}
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#3B0764] hover:bg-[#5B21B6] text-white font-extrabold text-sm transition-colors shadow-sm"
+              disabled={isUnlocking}
+              className="w-full py-3 rounded-xl bg-[#3B0764] hover:bg-[#5B21B6] disabled:opacity-60 text-white font-extrabold text-sm transition-colors shadow-sm"
             >
-              관리 페이지 입장하기
+              {isUnlocking ? '확인 중...' : '관리 페이지 입장하기'}
             </button>
           </form>
 
@@ -613,10 +769,37 @@ export default function HanookAdminPage() {
             <Settings className="w-4 h-4 shrink-0" />
             <span>소개글 설정</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenu('password');
+              setPinChangeError('');
+              setPinChangeSuccess('');
+            }}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
+              activeMenu === 'password'
+                ? 'bg-[#E6F9EC] text-[#059669]'
+                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <KeyRound className="w-4 h-4 shrink-0" />
+            <span>비밀번호 변경</span>
+          </button>
         </nav>
 
-        <div className="hidden md:block mt-auto p-4 border-t border-gray-100 text-[11px] text-gray-400 font-medium">
-          꽃육점-HANOOK 통합 관리자
+        <div className="hidden md:flex flex-col gap-2 mt-auto p-4 border-t border-gray-100">
+          <button
+            type="button"
+            onClick={handleLockNow}
+            className="w-full py-2 px-3 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-600 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>어드민 화면 잠그기</span>
+          </button>
+          <span className="text-[11px] text-gray-400 font-medium text-center">
+            꽃육점-HANOOK 통합 관리자
+          </span>
         </div>
       </aside>
 
@@ -947,6 +1130,154 @@ export default function HanookAdminPage() {
                   )}
                 </button>
               </div>
+            </section>
+          </div>
+        )}
+
+        {/* === 메뉴 4: 🔐 어드민 비밀번호 변경 (숫자 4자리) === */}
+        {activeMenu === 'password' && (
+          <div className="max-w-lg mx-auto">
+            <section className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200 shadow-xs space-y-5">
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <h2 className="text-lg font-black text-[#2C221E] flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-[#5B21B6]" />
+                  <span>어드민 비밀번호 변경</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowPinText(prev => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] font-bold transition-colors"
+                >
+                  {showPinText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showPinText ? '숨기기' : '번호 보기'}</span>
+                </button>
+              </div>
+
+              {/* 현재 보안 상태 표시 */}
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-bold flex items-center gap-2.5 ${
+                  customPinHash
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <div>
+                  {customPinHash ? (
+                    <>
+                      <span>현재 <b>숫자 4자리 비밀번호</b>가 적용되어 있습니다.</span>
+                      {pinUpdatedAt && (
+                        <span className="block text-[11px] text-emerald-700/80 font-medium mt-0.5">
+                          최근 변경: {formatDate(pinUpdatedAt)}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span>현재 초기 비밀번호를 사용 중입니다. 간편한 <b>숫자 4자리</b>로 변경해 보세요.</span>
+                  )}
+                </div>
+              </div>
+
+              <form onSubmit={handleChangePin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-gray-700 mb-1.5">
+                    현재 비밀번호
+                  </label>
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode={customPinHash ? 'numeric' : 'text'}
+                    maxLength={customPinHash ? 4 : 32}
+                    value={currentPinInput}
+                    onChange={e => {
+                      const v = e.target.value;
+                      setCurrentPinInput(customPinHash ? v.replace(/\D/g, '').slice(0, 4) : v);
+                    }}
+                    placeholder={customPinHash ? '현재 숫자 4자리 입력' : '현재 비밀번호 입력'}
+                    className={`w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-200 font-bold ${
+                      customPinHash ? 'text-base tracking-[0.35em] placeholder:tracking-normal placeholder:text-xs' : 'text-sm'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-gray-700 mb-1.5">
+                    새 비밀번호 (숫자 4자리)
+                  </label>
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={4}
+                    value={newPinInput}
+                    onChange={e => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="숫자 4자리 입력 (예: 0000)"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-200 text-base font-black tracking-[0.35em] placeholder:tracking-normal placeholder:text-xs placeholder:font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-gray-700 mb-1.5">
+                    새 비밀번호 확인 (숫자 4자리)
+                  </label>
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={4}
+                    value={confirmPinInput}
+                    onChange={e => setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="숫자 4자리 한 번 더 입력"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-200 text-base font-black tracking-[0.35em] placeholder:tracking-normal placeholder:text-xs placeholder:font-medium"
+                  />
+                  {newPinInput.length === 4 && confirmPinInput.length === 4 && (
+                    <p
+                      className={`text-[11.5px] font-bold mt-1.5 ${
+                        newPinInput === confirmPinInput ? 'text-emerald-600' : 'text-red-500'
+                      }`}
+                    >
+                      {newPinInput === confirmPinInput
+                        ? '✓ 새 숫자 4자리가 일치합니다.'
+                        : '새 비밀번호와 일치하지 않습니다.'}
+                    </p>
+                  )}
+                </div>
+
+                {pinChangeError && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-600">
+                    {pinChangeError}
+                  </div>
+                )}
+
+                {pinChangeSuccess && (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-3 text-xs font-bold text-emerald-700 space-y-2">
+                    <div className="flex items-center gap-1.5">
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{pinChangeSuccess}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleLockNow}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11.5px] font-extrabold transition-colors"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>지금 잠금화면에서 새 번호 테스트하기</span>
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSavingPin || !authLoaded}
+                  className="w-full py-3.5 rounded-2xl bg-[#3B0764] hover:bg-[#5B21B6] disabled:opacity-60 text-white font-black text-sm transition-colors shadow-sm flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{isSavingPin ? '안전하게 저장 중...' : '숫자 4자리 비밀번호로 변경하기'}</span>
+                </button>
+              </form>
+
+              <p className="text-[11px] text-gray-400 leading-relaxed pt-1">
+                • 입력하신 비밀번호는 암호화(SHA-256)되어 저장되며, PC와 스마트폰 어디서 접속해도 바로 적용됩니다.
+              </p>
             </section>
           </div>
         )}
