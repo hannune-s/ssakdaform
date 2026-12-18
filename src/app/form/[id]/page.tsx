@@ -613,6 +613,8 @@ export default function CustomerFormPage({
   };
 
   const isResumeForm = id === 'resume-preset';
+  // 매장 대표 화면(/store/매장ID)으로 열린 단골가입 폼: 가입 입력칸이 위로 오도록 부가 메뉴는 폼 아래로 보냄
+  const isMainStoreForm = overrideFormCode === '__main__';
 
   return (
     <div className="min-h-screen bg-[#F9F9F8] flex flex-col items-center py-8 sm:py-12 px-2 sm:px-4 font-sans selection:bg-indigo-100 selection:text-indigo-900 relative">
@@ -633,7 +635,7 @@ export default function CustomerFormPage({
           </div>
         </div>
         
-        <div className="px-3 sm:px-6 py-4 sm:py-7">
+        <div className={`px-3 sm:px-6 py-4 sm:py-7 ${isMainStoreForm ? 'flex flex-col' : ''}`}>
           {storeInfo && (storeInfo.name || storeInfo.ownerName || storeInfo.address || storeInfo.phone || storeInfo.hours || storeInfo.closedDays || storeInfo.extraNotice) && (
             <div className="mb-6">
               <button 
@@ -698,7 +700,7 @@ export default function CustomerFormPage({
 
           {/* 이력서 폼이 아닐 때만 결제 및 계좌 안내 노출 */}
           {!isResumeForm && (accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-            <div className="mb-6 bg-[#F8F5FF] border border-purple-200 rounded-2xl px-4 py-3.5">
+            <div className={`mb-6 bg-[#F8F5FF] border border-purple-200 rounded-2xl px-4 py-3.5 ${isMainStoreForm ? 'order-[20]' : ''}`}>
               <div className="flex items-center gap-2 mb-2">
                 <CreditCard className="w-4 h-4 text-purple-500" />
                 <h2 className="font-bold text-purple-950 text-[14px]">결제 및 계좌 안내</h2>
@@ -742,10 +744,12 @@ export default function CustomerFormPage({
 
           {/* 🔥 실시간 단골 깜짝 특가 팝업 & 홈화면 푸시 알림 구독 영역 */}
           {!isResumeForm && id !== 'delivery-preset' && (
-            <CustomerSaleSection
-              storeId={targetStoreId}
-              storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-            />
+            <div className={isMainStoreForm ? 'order-[21]' : ''}>
+              <CustomerSaleSection
+                storeId={targetStoreId}
+                storeName={storeInfo?.name || data?.storeName || '우리 매장'}
+              />
+            </div>
           )}
 
           {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
@@ -754,7 +758,8 @@ export default function CustomerFormPage({
               links={storeInfo?.shopLinks}
               storeId={targetStoreId}
               hideDefaultDelivery={true}
-              className="mb-3 space-y-2"
+              compactRow={isMainStoreForm}
+              className={isMainStoreForm ? 'mb-3 space-y-2 order-[22]' : 'mb-3 space-y-2'}
             />
           )}
 
@@ -767,7 +772,7 @@ export default function CustomerFormPage({
                   storeInfo?.showDeliveryButton !== false && storeInfo?.showResumeButton !== false
                     ? 'grid-cols-2'
                     : 'grid-cols-1'
-                } gap-2 mb-3`}
+                } gap-2 mb-3 ${isMainStoreForm ? 'order-[23]' : ''}`}
               >
                 {storeInfo?.showDeliveryButton !== false && (
                   <a
@@ -810,15 +815,15 @@ export default function CustomerFormPage({
             <CustomerLookupSection
               storeId={targetStoreId}
               storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-              className="mb-6"
+              className={isMainStoreForm ? 'mb-6 order-[24]' : 'mb-6'}
             />
           )}
 
           {data.formDescription && (
-            <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm">
+            <div className={`mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm ${isMainStoreForm ? 'order-[5]' : ''}`}>
               <h3 className="font-bold text-amber-900 text-[14px] mb-2 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                사장님 안내사항
+                사장님의 한마디
               </h3>
               <div className="text-[13.5px] text-amber-900/80 leading-relaxed whitespace-pre-wrap">
                 {data.formDescription}
@@ -826,7 +831,7 @@ export default function CustomerFormPage({
             </div>
           )}
 
-          <form className="space-y-7" onSubmit={handleSubmit}>
+          <form className={`space-y-7 ${isMainStoreForm ? 'order-[10] mb-6' : ''}`} onSubmit={handleSubmit}>
             {(() => {
               const senderFields = data.fields.filter((f: any) => f.label.includes('보내는 분'));
               const receiverFields = data.fields.filter((f: any) => f.label.includes('받는 분'));
@@ -1205,10 +1210,10 @@ export default function CustomerFormPage({
                   )}
 
                   {otherFields.length > 0 && (
-                    <div className="bg-gray-100 border border-gray-300 rounded-2xl p-3.5 sm:p-5 shadow-sm">
+                    <div className={`${isMainStoreForm ? 'bg-[#FBF8FF] border-purple-200' : 'bg-gray-100 border-gray-300'} border rounded-2xl p-3.5 sm:p-5 shadow-sm`}>
                       <h3 className="font-extrabold text-gray-800 mb-3.5 text-base flex items-center gap-2">
-                        <span className={`w-2 h-6 ${isResumeForm ? 'bg-emerald-600' : 'bg-gray-500'} rounded-full inline-block`}></span>
-                        {isResumeForm ? '지원자 이력서 정보' : (senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : '입력 정보'}
+                        <span className={`w-2 h-6 ${isResumeForm ? 'bg-emerald-600' : isMainStoreForm ? 'bg-[#5B21B6]' : 'bg-gray-500'} rounded-full inline-block`}></span>
+                        {isResumeForm ? '지원자 이력서 정보' : (senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : isMainStoreForm ? '단골 등록 · 이름과 연락처를 남겨주세요' : '입력 정보'}
                       </h3>
                       <div>
                         {otherFields.map((f: any) => renderField(f, 'other'))}

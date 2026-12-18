@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, BookOpen } from 'lucide-react';
+import { ChevronRight, BookOpen, Carrot } from 'lucide-react';
 
 interface ShopLinkItem {
   title?: string;
@@ -12,11 +12,13 @@ export default function ShopLinkList({
   links,
   storeId,
   hideDefaultDelivery = false,
+  compactRow = false,
   className = "mb-4 space-y-2"
 }: {
   links?: ShopLinkItem[];
   storeId?: string;
   hideDefaultDelivery?: boolean;
+  compactRow?: boolean;
   className?: string;
 }) {
   const rawLinks = Array.isArray(links)
@@ -255,6 +257,71 @@ export default function ShopLinkList({
       </a>
     );
   };
+
+  // 간결 모드: 블로그 · 당근마켓 등을 설명 없이 이름만 크게, 한 줄에 2개씩 배치
+  if (compactRow) {
+    const getShortLabel = (item: ShopLinkItem) => {
+      const t = String(item.title || '');
+      const u = String(item.url || '').toLowerCase();
+      if (isBlogItem(item)) return '블로그';
+      if (t.includes('당근') || u.includes('daangn') || u.includes('karrot')) return '당근마켓';
+      return t || '바로가기';
+    };
+
+    const getButtonStyle = (item: ShopLinkItem) => {
+      const label = getShortLabel(item);
+      if (label === '당근마켓') {
+        return {
+          box: 'bg-[#FFF6EE] hover:bg-[#FFEBDB] border-[#FFCFA6] text-[#8A3606]',
+          iconBox: 'bg-white border-[#FFD9B8] text-[#F2740F]',
+          Icon: Carrot
+        };
+      }
+      return {
+        box: 'bg-[#F7F2FF] hover:bg-[#EEE5FF] border-[#D8CCFA] text-[#3B0764]',
+        iconBox: 'bg-white border-[#DDD2FB] text-[#5B21B6]',
+        Icon: BookOpen
+      };
+    };
+
+    return (
+      <div
+        className={`${className} grid gap-2.5 ${
+          validLinks.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'
+        }`}
+      >
+        {validLinks.map((item, idx) => {
+          const rawUrl = String(item.url || '').trim();
+          const isInternal =
+            rawUrl.startsWith('/form/') ||
+            rawUrl.startsWith('/f/') ||
+            rawUrl.includes('delivery-preset') ||
+            rawUrl.includes('resume-preset');
+          const targetUrl =
+            rawUrl.startsWith('http') || rawUrl.startsWith('/') ? rawUrl : `https://${rawUrl}`;
+          const { box, iconBox, Icon } = getButtonStyle(item);
+          return (
+            <a
+              key={idx}
+              href={targetUrl}
+              target={isInternal ? '_self' : '_blank'}
+              rel="noreferrer"
+              className={`h-[54px] px-3 rounded-2xl border flex items-center justify-center gap-2.5 shadow-[0_2px_8px_rgba(60,30,120,0.06)] transition-all active:scale-[0.98] ${box}`}
+            >
+              <span
+                className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 ${iconBox}`}
+              >
+                <Icon className="w-4 h-4" />
+              </span>
+              <span className="text-[15px] font-extrabold tracking-tight">
+                {getShortLabel(item)}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    );
+  }
 
   // 블로그(소소한 기록)는 언제나 상단 1줄 전체 모양 고정, 나머지 링크가 1개면 1줄 전체 폭으로 강조, 2개 이상이면 2열 배치
   const blogLinks = validLinks.filter(isBlogItem);
