@@ -17,6 +17,7 @@ import type { StoreSaleData } from './SalePushManager';
 interface CustomerSaleSectionProps {
   storeId: string;
   storeName: string;
+  badgeMode?: boolean;
 }
 
 // 맑고 은은한 알림 차임 사운드 (Web Audio API)
@@ -58,7 +59,7 @@ function formatPriceDisplay(val?: string) {
   });
 }
 
-export default function CustomerSaleSection({ storeId, storeName }: CustomerSaleSectionProps) {
+export default function CustomerSaleSection({ storeId, storeName, badgeMode = false }: CustomerSaleSectionProps) {
   const [saleData, setSaleData] = useState<StoreSaleData | null>(null);
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -291,6 +292,22 @@ export default function CustomerSaleSection({ storeId, storeName }: CustomerSale
   return (
     <>
       {/* 고객 화면: 기존 '내가먼저 득템!' 카드 디자인 & 컬러 그대로 적용 */}
+      {badgeMode && (
+        <button
+          type="button"
+          onClick={() => {
+            if (hasActiveSale) setIsSaleModalOpen(true);
+            else handleEnablePushAndAddHome();
+          }}
+          className="relative h-[46px] rounded-xl border border-[#F3B6C4] bg-[#FDE9ED] hover:bg-[#FBDCE3] text-[#9F1D3D] text-[13.5px] font-extrabold tracking-tight flex items-center justify-center gap-1.5 shadow-[0_1px_3px_rgba(159,29,61,0.10)] transition-colors active:scale-[0.97]"
+        >
+          <span>{isSubscribing ? '설정 중' : '세일'}</span>
+          {hasActiveSale && (
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+          )}
+        </button>
+      )}
+      {!badgeMode && (
       <div className="mb-2">
         {hasActiveSale ? (
           <div
@@ -344,6 +361,8 @@ export default function CustomerSaleSection({ storeId, storeName }: CustomerSale
           </div>
         )}
       </div>
+
+      )}
 
       {/* 고객 화면: 단골 특가 모달 */}
       {isSaleModalOpen && hasActiveSale && (

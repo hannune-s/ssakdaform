@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import DaumPostcode from 'react-daum-postcode';
-import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, Camera, Paperclip, X, FileCheck, ShoppingBag, ExternalLink, Plus, Trash2, UserCheck, ChevronRight, Info } from 'lucide-react';
+import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, Camera, Paperclip, X, FileCheck, ShoppingBag, ExternalLink, Plus, Trash2, UserCheck, ChevronRight, Info, Package } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getSmartPlaceholder } from '@/lib/formUtils';
 import { getActiveStoreId } from '@/lib/storeSession';
@@ -700,19 +700,19 @@ export default function CustomerFormPage({
 
           {/* 이력서 폼이 아닐 때만 결제 및 계좌 안내 노출 */}
           {!isResumeForm && (accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-            <div className={`mb-6 bg-[#F8F5FF] border border-purple-200 rounded-2xl px-4 py-3.5 ${isMainStoreForm ? 'order-[20]' : ''}`}>
-              <div className="flex items-center gap-2 mb-2">
-                <CreditCard className="w-4 h-4 text-purple-500" />
-                <h2 className="font-bold text-purple-950 text-[14px]">결제 및 계좌 안내</h2>
+            <div className={`${isMainStoreForm ? 'order-[5] mb-2 bg-[#FBF5E8] border-[#E8D9B8] rounded-xl px-3.5 py-2.5' : 'mb-6 bg-[#F8F5FF] border-purple-200 rounded-2xl px-4 py-3.5'} border`}>
+              <div className={`flex items-center gap-2 ${isMainStoreForm ? 'mb-1' : 'mb-2'}`}>
+                <CreditCard className={`${isMainStoreForm ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-purple-500`} />
+                <h2 className={`font-bold text-purple-950 ${isMainStoreForm ? 'text-[12px]' : 'text-[14px]'}`}>결제 및 계좌 안내</h2>
               </div>
               
               <div className="space-y-1.5">
                 {accounts.map((acc, idx) => (
                   <div key={idx} className="flex items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 flex-1">
-                      <span className="text-[13px] font-bold text-purple-700">{acc.bank}</span>
-                      <span className="text-[17px] font-bold font-mono text-gray-900 tracking-tight">{acc.accountNumber}</span>
-                      <span className="text-[13px] font-medium text-gray-500">{acc.holder}</span>
+                      <span className={`${isMainStoreForm ? 'text-[12px]' : 'text-[13px]'} font-bold text-purple-700`}>{acc.bank}</span>
+                      <span className={`${isMainStoreForm ? 'text-[15px]' : 'text-[17px]'} font-bold font-mono text-gray-900 tracking-tight`}>{acc.accountNumber}</span>
+                      <span className={`${isMainStoreForm ? 'text-[12px]' : 'text-[13px]'} font-medium text-gray-500`}>{acc.holder}</span>
                     </div>
                     <button 
                       type="button"
@@ -743,8 +743,8 @@ export default function CustomerFormPage({
           )}
 
           {/* 🔥 실시간 단골 깜짝 특가 팝업 & 홈화면 푸시 알림 구독 영역 */}
-          {!isResumeForm && id !== 'delivery-preset' && (
-            <div className={isMainStoreForm ? 'order-[21]' : ''}>
+          {!isResumeForm && id !== 'delivery-preset' && !isMainStoreForm && (
+            <div>
               <CustomerSaleSection
                 storeId={targetStoreId}
                 storeName={storeInfo?.name || data?.storeName || '우리 매장'}
@@ -752,29 +752,57 @@ export default function CustomerFormPage({
             </div>
           )}
 
+          {/* ⭐ 대표 가입 화면 전용: 세일 · 블로그 · 당근마켓 · 택배접수 4개 뱃지 버튼을 한 줄에 나란히 */}
+          {isMainStoreForm && !isResumeForm && id !== 'delivery-preset' && (
+            <div className="order-[4] grid grid-cols-4 gap-2 mb-4">
+              <CustomerSaleSection
+                storeId={targetStoreId}
+                storeName={storeInfo?.name || data?.storeName || '우리 매장'}
+                badgeMode
+              />
+              <ShopLinkList
+                links={storeInfo?.shopLinks}
+                storeId={targetStoreId}
+                hideDefaultDelivery={true}
+                asBadges
+              />
+              {storeInfo?.showDeliveryButton !== false && (
+                <a
+                  href={`/form/delivery-preset?store=${encodeURIComponent(targetStoreId)}`}
+                  className="h-[46px] rounded-xl border border-[#B5D6BA] bg-[#E4F1E6] hover:bg-[#D6EAD9] text-[#1F5130] text-[13.5px] font-extrabold tracking-tight shadow-[0_1px_3px_rgba(31,81,48,0.10)] flex items-center justify-center transition-colors active:scale-[0.97]"
+                >
+                  택배접수
+                </a>
+              )}
+            </div>
+          )}
+
           {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
-          {!isResumeForm && (
+          {!isResumeForm && !isMainStoreForm && (
             <ShopLinkList
               links={storeInfo?.shopLinks}
               storeId={targetStoreId}
               hideDefaultDelivery={true}
-              compactRow={isMainStoreForm}
-              className={isMainStoreForm ? 'mb-3 space-y-2 order-[22]' : 'mb-3 space-y-2'}
+              className="mb-3 space-y-2"
             />
           )}
 
           {/* 📦 기본 제공 [간편 택배 접수] & [직원채용 이력서] 바로가기 버튼 (설정에서 표시/숨김 선택 가능) */}
           {!isResumeForm &&
             id !== 'delivery-preset' &&
-            (storeInfo?.showDeliveryButton !== false || storeInfo?.showResumeButton !== false) && (
+            (isMainStoreForm
+              ? storeInfo?.showResumeButton !== false
+              : storeInfo?.showDeliveryButton !== false || storeInfo?.showResumeButton !== false) && (
               <div
                 className={`grid ${
-                  storeInfo?.showDeliveryButton !== false && storeInfo?.showResumeButton !== false
+                  !isMainStoreForm &&
+                  storeInfo?.showDeliveryButton !== false &&
+                  storeInfo?.showResumeButton !== false
                     ? 'grid-cols-2'
                     : 'grid-cols-1'
-                } gap-2 mb-3 ${isMainStoreForm ? 'order-[23]' : ''}`}
+                } gap-2 mb-3 ${isMainStoreForm ? 'order-[30]' : ''}`}
               >
-                {storeInfo?.showDeliveryButton !== false && (
+                {!isMainStoreForm && storeInfo?.showDeliveryButton !== false && (
                   <a
                     href={`/form/delivery-preset?store=${encodeURIComponent(targetStoreId)}`}
                     className="px-3.5 py-2.5 rounded-xl bg-indigo-50/80 hover:bg-indigo-100/80 border border-indigo-200 hover:border-indigo-400 shadow-2xs transition-all flex items-center justify-between gap-1.5 group active:scale-[0.99]"
@@ -815,12 +843,13 @@ export default function CustomerFormPage({
             <CustomerLookupSection
               storeId={targetStoreId}
               storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-              className={isMainStoreForm ? 'mb-6 order-[24]' : 'mb-6'}
+              className={isMainStoreForm ? 'mb-4 order-[6]' : 'mb-6'}
+              compact={isMainStoreForm}
             />
           )}
 
           {data.formDescription && (
-            <div className={`mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm ${isMainStoreForm ? 'order-[5]' : ''}`}>
+            <div className={`mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm ${isMainStoreForm ? 'order-[7]' : ''}`}>
               <h3 className="font-bold text-amber-900 text-[14px] mb-2 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                 사장님의 한마디

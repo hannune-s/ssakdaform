@@ -17,12 +17,14 @@ interface CustomerLookupSectionProps {
   storeId: string;
   storeName?: string;
   className?: string;
+  compact?: boolean;
 }
 
 export default function CustomerLookupSection({
   storeId,
   storeName = '우리 매장',
-  className = 'mb-6'
+  className = 'mb-6',
+  compact = false
 }: CustomerLookupSectionProps) {
   const [isLookupOpen, setIsLookupOpen] = useState(false);
   const [lookupName, setLookupName] = useState('');
@@ -179,6 +181,22 @@ export default function CustomerLookupSection({
   return (
     <>
       <div className={className}>
+        {compact ? (
+          <button
+            type="button"
+            onClick={openLookupModal}
+            className="w-full h-[46px] rounded-xl border border-[#D3C3F2] bg-[#F1EAFC] hover:bg-[#E7DCFA] px-3.5 flex items-center justify-between text-[#3B0764] shadow-[0_1px_3px_rgba(76,29,149,0.10)] transition-colors active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-2 text-[13.5px] font-bold tracking-tight">
+              <Search className="w-4 h-4 text-[#7C3AED]" />
+              내 접수 / 배송 조회
+            </span>
+            <span className="flex items-center text-[12px] font-semibold text-[#6D28D9]">
+              조회
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        ) : (
         <button
           type="button"
           onClick={openLookupModal}
@@ -207,6 +225,7 @@ export default function CustomerLookupSection({
             <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
         </button>
+        )}
       </div>
 
       {isLookupOpen && (

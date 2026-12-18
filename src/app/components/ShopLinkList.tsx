@@ -13,12 +13,14 @@ export default function ShopLinkList({
   storeId,
   hideDefaultDelivery = false,
   compactRow = false,
+  asBadges = false,
   className = "mb-4 space-y-2"
 }: {
   links?: ShopLinkItem[];
   storeId?: string;
   hideDefaultDelivery?: boolean;
   compactRow?: boolean;
+  asBadges?: boolean;
   className?: string;
 }) {
   const rawLinks = Array.isArray(links)
@@ -257,6 +259,38 @@ export default function ShopLinkList({
       </a>
     );
   };
+
+  // 등급 뱃지 모드: 부모 그리드에 한 줄로 나란히 들어가는 작은 버튼 셀만 반환
+  if (asBadges) {
+    const badgeLinks = validLinks.filter(l => !String(l.title || '').includes('택배'));
+    return (
+      <>
+        {badgeLinks.map((item, idx) => {
+          const t = String(item.title || '');
+          const u = String(item.url || '').toLowerCase();
+          const isCarrot = t.includes('당근') || u.includes('daangn') || u.includes('karrot');
+          const label = isBlogItem(item) ? '블로그' : isCarrot ? '당근마켓' : t || '바로가기';
+          const rawUrl = String(item.url || '').trim();
+          const targetUrl =
+            rawUrl.startsWith('http') || rawUrl.startsWith('/') ? rawUrl : `https://${rawUrl}`;
+          const tone = isCarrot
+            ? 'border-[#F7C79A] bg-[#FFEBD9] hover:bg-[#FFE0C6] text-[#9A4A0E] shadow-[0_1px_3px_rgba(154,74,14,0.10)]'
+            : 'border-[#CDBBF2] bg-[#EEE6FB] hover:bg-[#E3D8F7] text-[#4C1D95] shadow-[0_1px_3px_rgba(76,29,149,0.10)]';
+          return (
+            <a
+              key={idx}
+              href={targetUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={`h-[46px] rounded-xl border text-[13.5px] font-extrabold tracking-tight flex items-center justify-center transition-colors active:scale-[0.97] ${tone}`}
+            >
+              {label}
+            </a>
+          );
+        })}
+      </>
+    );
+  }
 
   // 간결 모드: 블로그 · 당근마켓 등을 설명 없이 이름만 크게, 한 줄에 2개씩 배치
   if (compactRow) {
