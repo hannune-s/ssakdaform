@@ -615,6 +615,8 @@ export default function CustomerFormPage({
   const isResumeForm = id === 'resume-preset';
   // 매장 대표 화면(/store/매장ID)으로 열린 단골가입 폼: 가입 입력칸이 위로 오도록 부가 메뉴는 폼 아래로 보냄
   const isMainStoreForm = overrideFormCode === '__main__';
+  // 간결한 상단 스타일(얼은 계좌·파스텔 버튼·얼은 조회)을 쓰는 화면: 대표 가입 화면 + 간편 택배 접수 화면
+  const isCompactTop = isMainStoreForm || id === 'delivery-preset';
 
   return (
     <div className="min-h-screen bg-[#F9F9F8] flex flex-col items-center py-8 sm:py-12 px-2 sm:px-4 font-sans selection:bg-indigo-100 selection:text-indigo-900 relative">
@@ -700,19 +702,19 @@ export default function CustomerFormPage({
 
           {/* 이력서 폼이 아닐 때만 결제 및 계좌 안내 노출 */}
           {!isResumeForm && (accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-            <div className={`${isMainStoreForm ? 'order-[5] mb-2 bg-[#FBF5E8] border-[#E8D9B8] rounded-xl px-3.5 py-2.5' : 'mb-6 bg-[#F8F5FF] border-purple-200 rounded-2xl px-4 py-3.5'} border`}>
-              <div className={`flex items-center gap-2 ${isMainStoreForm ? 'mb-1' : 'mb-2'}`}>
-                <CreditCard className={`${isMainStoreForm ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-purple-500`} />
-                <h2 className={`font-bold text-purple-950 ${isMainStoreForm ? 'text-[12px]' : 'text-[14px]'}`}>결제 및 계좌 안내</h2>
+            <div className={`${isCompactTop ? `${isMainStoreForm ? 'order-[5] ' : ''}mb-3 bg-[#FBF5E8] border-[#E8D9B8] rounded-xl px-3.5 py-2.5` : 'mb-6 bg-[#F8F5FF] border-purple-200 rounded-2xl px-4 py-3.5'} border`}>
+              <div className={`flex items-center gap-2 ${isCompactTop ? 'mb-1' : 'mb-2'}`}>
+                <CreditCard className={`${isCompactTop ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-purple-500`} />
+                <h2 className={`font-bold text-purple-950 ${isCompactTop ? 'text-[12px]' : 'text-[14px]'}`}>결제 및 계좌 안내</h2>
               </div>
               
               <div className="space-y-1.5">
                 {accounts.map((acc, idx) => (
                   <div key={idx} className="flex items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 flex-1">
-                      <span className={`${isMainStoreForm ? 'text-[12px]' : 'text-[13px]'} font-bold text-purple-700`}>{acc.bank}</span>
-                      <span className={`${isMainStoreForm ? 'text-[15px]' : 'text-[17px]'} font-bold font-mono text-gray-900 tracking-tight`}>{acc.accountNumber}</span>
-                      <span className={`${isMainStoreForm ? 'text-[12px]' : 'text-[13px]'} font-medium text-gray-500`}>{acc.holder}</span>
+                      <span className={`${isCompactTop ? 'text-[12px]' : 'text-[13px]'} font-bold text-purple-700`}>{acc.bank}</span>
+                      <span className={`${isCompactTop ? 'text-[15px]' : 'text-[17px]'} font-bold font-mono text-gray-900 tracking-tight`}>{acc.accountNumber}</span>
+                      <span className={`${isCompactTop ? 'text-[12px]' : 'text-[13px]'} font-medium text-gray-500`}>{acc.holder}</span>
                     </div>
                     <button 
                       type="button"
@@ -778,7 +780,17 @@ export default function CustomerFormPage({
           )}
 
           {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
-          {!isResumeForm && !isMainStoreForm && (
+          {!isResumeForm && !isMainStoreForm && id === 'delivery-preset' && (
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              <ShopLinkList
+                links={storeInfo?.shopLinks}
+                storeId={targetStoreId}
+                hideDefaultDelivery={true}
+                asBadges
+              />
+            </div>
+          )}
+          {!isResumeForm && !isMainStoreForm && id !== 'delivery-preset' && (
             <ShopLinkList
               links={storeInfo?.shopLinks}
               storeId={targetStoreId}
@@ -843,8 +855,8 @@ export default function CustomerFormPage({
             <CustomerLookupSection
               storeId={targetStoreId}
               storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-              className={isMainStoreForm ? 'mb-4 order-[6]' : 'mb-6'}
-              compact={isMainStoreForm}
+              className={isMainStoreForm ? 'mb-4 order-[6]' : isCompactTop ? 'mb-4' : 'mb-6'}
+              compact={isCompactTop}
             />
           )}
 
