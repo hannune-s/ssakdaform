@@ -4,7 +4,7 @@ export interface StoreSubscriptionInfo {
   recordId?: string;
   storeId: string;
   plan: string;
-  status: '정상 이용중' | '무료체험' | '이용정지';
+  status: '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용';
   nextBilling: string; // YYYY-MM-DD
 }
 
@@ -22,7 +22,15 @@ export function getDefaultNextBillingDate(createdAt?: string): string {
   return next.toISOString().split('T')[0];
 }
 
+// 본사 직영 매장: 기한 없이 영구 이용 (이용 정지·만료일에 절대 걸리지 않음)
+export const PERMANENT_FREE_STORE_IDS = ['j00337'];
+
 export function isSubscriptionExpired(sub: StoreSubscriptionInfo, storeId?: string): boolean {
+  if (PERMANENT_FREE_STORE_IDS.includes(storeId || '') || PERMANENT_FREE_STORE_IDS.includes(sub.storeId)) {
+    return false;
+  }
+  // 본사에서 '무제한 이용'으로 설정한 매장은 기한 없이 항상 열려 있음
+  if (sub.status === '무제한 이용') return false;
   if (storeId === 'demo' || sub.storeId === 'demo') {
     // 데모 체험 매장은 언제나 열려 있도록 예외 처리 (단, 어드민 테스트용으로 명시적 '이용정지'를 준 경우는 반영)
     if (sub.status === '이용정지') return true;

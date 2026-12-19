@@ -6,6 +6,7 @@ import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
 import {
   fetchStoreSubscription,
   isSubscriptionExpired,
+  PERMANENT_FREE_STORE_IDS,
   StoreSubscriptionInfo
 } from '@/lib/subscriptionUtils';
 
@@ -35,7 +36,7 @@ export default function SubscriptionPage() {
               </h2>
               {subInfo && (
                 <p className="text-xs sm:text-[13px] font-semibold text-gray-500 mt-1">
-                  현재 플랜: <span className="text-gray-800 font-bold">{subInfo.plan}</span> · 이용 만료일: <span className="text-indigo-600 font-bold">{subInfo.nextBilling}</span>
+                  현재 플랜: <span className="text-gray-800 font-bold">{subInfo.plan}</span> · 이용 만료일: <span className="text-indigo-600 font-bold">{subInfo.status === '무제한 이용' || PERMANENT_FREE_STORE_IDS.includes(subInfo.storeId) ? '기한 없음 (무제한)' : subInfo.nextBilling}</span>
                 </p>
               )}
             </div>

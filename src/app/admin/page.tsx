@@ -30,7 +30,8 @@ import {
   fetchAllStoreSubscriptions,
   saveStoreSubscription,
   getDefaultNextBillingDate,
-  isSubscriptionExpired
+  isSubscriptionExpired,
+  PERMANENT_FREE_STORE_IDS
 } from '@/lib/subscriptionUtils';
 
 interface VisitLog {
@@ -320,7 +321,7 @@ export default function HqAdminPage() {
     await saveStoreSubscription({
       storeId,
       plan: nextEntry.plan,
-      status: nextEntry.status as '정상 이용중' | '무료체험' | '이용정지',
+      status: nextEntry.status as '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용',
       nextBilling: nextEntry.nextBilling
     });
   };
@@ -986,7 +987,7 @@ export default function HqAdminPage() {
                         {
                           storeId: store.store_id,
                           plan: subInfo.plan,
-                          status: subInfo.status as '정상 이용중' | '무료체험' | '이용정지',
+                          status: subInfo.status as '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용',
                           nextBilling: subInfo.nextBilling
                         },
                         store.store_id
@@ -1031,21 +1032,28 @@ export default function HqAdminPage() {
                                 className={`px-2.5 py-1 rounded-full text-[11.5px] font-extrabold border outline-none cursor-pointer ${
                                   subInfo.status === '정상 이용중'
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : subInfo.status === '무료체험'
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : subInfo.status === '무제한 이용'
+                                      ? 'bg-violet-50 text-violet-700 border-violet-300'
+                                      : subInfo.status === '무료체험'
+                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200'
                                 }`}
                               >
                                 <option value="정상 이용중">정상 이용중</option>
+                                <option value="무제한 이용">무제한 이용</option>
                                 <option value="무료체험">무료체험</option>
                                 <option value="이용정지">이용정지 (링크차단)</option>
                               </select>
                               <span
                                 className={`text-[10.5px] font-bold ${
-                                  expired ? 'text-rose-600' : 'text-emerald-600'
+                                  expired ? 'text-rose-600' : subInfo.status === '무제한 이용' || PERMANENT_FREE_STORE_IDS.includes(store.store_id) ? 'text-violet-600' : 'text-emerald-600'
                                 }`}
                               >
-                                {expired ? '링크 정지됨 (자료보관)' : `만료일: ${subInfo.nextBilling}`}
+                                {expired
+                                  ? '링크 정지됨 (자료보관)'
+                                  : subInfo.status === '무제한 이용' || PERMANENT_FREE_STORE_IDS.includes(store.store_id)
+                                    ? '기한 없음 (무제한)'
+                                    : `만료일: ${subInfo.nextBilling}`}
                               </span>
                             </div>
                           </td>
@@ -1091,7 +1099,7 @@ export default function HqAdminPage() {
               {
                 storeId: store.store_id,
                 plan: s.plan,
-                status: s.status as '정상 이용중' | '무료체험' | '이용정지',
+                status: s.status as '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용',
                 nextBilling: s.nextBilling
               },
               store.store_id
@@ -1108,12 +1116,12 @@ export default function HqAdminPage() {
               {
                 storeId: store.store_id,
                 plan: s.plan,
-                status: s.status as '정상 이용중' | '무료체험' | '이용정지',
+                status: s.status as '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용',
                 nextBilling: s.nextBilling
               },
               store.store_id
             );
-            if (expired || s.status === '무료체험') return sum;
+            if (expired || s.status === '무제한 이용' || PERMANENT_FREE_STORE_IDS.includes(store.store_id) || s.status === '무료체험') return sum;
             if (s.plan.includes('149,000')) return sum + 149000;
             if (s.plan.includes('9,900')) return sum + 9900;
             return sum;
@@ -1172,11 +1180,13 @@ export default function HqAdminPage() {
                           {
                             storeId: store.store_id,
                             plan: subInfo.plan,
-                            status: subInfo.status as '정상 이용중' | '무료체험' | '이용정지',
+                            status: subInfo.status as '정상 이용중' | '무료체험' | '이용정지' | '무제한 이용',
                             nextBilling: subInfo.nextBilling
                           },
                           store.store_id
                         );
+                        const isUnlimited =
+                          subInfo.status === '무제한 이용' || PERMANENT_FREE_STORE_IDS.includes(store.store_id);
                         return (
                           <tr key={store.id} className="hover:bg-gray-50/60">
                             <td className="px-4 sm:px-6 py-4">
@@ -1209,18 +1219,25 @@ export default function HqAdminPage() {
                                   className={`px-2.5 py-1 rounded-full text-[11.5px] font-extrabold border outline-none cursor-pointer ${
                                     subInfo.status === '정상 이용중'
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                      : subInfo.status === '무료체험'
-                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : subInfo.status === '무제한 이용'
+                                        ? 'bg-violet-50 text-violet-700 border-violet-300'
+                                        : subInfo.status === '무료체험'
+                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                          : 'bg-rose-50 text-rose-700 border-rose-200'
                                   }`}
                                 >
                                   <option value="정상 이용중">정상 이용중</option>
+                                  <option value="무제한 이용">무제한 이용</option>
                                   <option value="무료체험">무료체험</option>
                                   <option value="이용정지">이용정지 (링크차단)</option>
                                 </select>
                                 {expired ? (
                                   <span className="px-2 py-0.5 bg-rose-100 text-rose-700 rounded-md text-[11px] font-extrabold">
                                     링크 일시정지 (자료보관)
+                                  </span>
+                                ) : isUnlimited ? (
+                                  <span className="px-2 py-0.5 bg-violet-100 text-violet-700 rounded-md text-[11px] font-extrabold">
+                                    링크 항상 열림 (무제한)
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-md text-[11px] font-extrabold">
@@ -1230,6 +1247,24 @@ export default function HqAdminPage() {
                               </div>
                             </td>
                             <td className="px-4 sm:px-6 py-4">
+                              {isUnlimited ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="px-3 py-1.5 bg-violet-50 border border-violet-200 rounded-lg text-[12px] font-extrabold text-violet-700">
+                                    기한 없음
+                                  </span>
+                                  {!PERMANENT_FREE_STORE_IDS.includes(store.store_id) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateSubscription(store.store_id, 'status', '정상 이용중', store.created_at)
+                                      }
+                                      className="px-2.5 py-1 bg-gray-50 hover:bg-gray-100 text-gray-600 border border-gray-200 rounded-lg text-[11.5px] font-extrabold transition-colors"
+                                    >
+                                      기한제로 되돌리기
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
                               <div className="flex items-center gap-2">
                                 <input
                                   type="date"
@@ -1251,7 +1286,17 @@ export default function HqAdminPage() {
                                 >
                                   +1개월 연장
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateSubscription(store.store_id, 'status', '무제한 이용', store.created_at)
+                                  }
+                                  className="px-2.5 py-1 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-300 rounded-lg text-[11.5px] font-extrabold transition-colors"
+                                >
+                                  무제한 이용으로
+                                </button>
                               </div>
+                              )}
                             </td>
                           </tr>
                         );
