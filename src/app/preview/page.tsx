@@ -150,21 +150,29 @@ export default function PreviewPage() {
     <div className="min-h-screen bg-[#F9F9F8] flex flex-col items-center py-8 sm:py-12 px-2 sm:px-4 font-sans selection:bg-purple-100 selection:text-purple-900 relative">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden border border-stone-100">
         
-        <div className="bg-gradient-to-br from-[#3B0764] via-[#5B21B6] to-[#4C1D95] px-4 sm:px-6 py-7 sm:py-9 text-center relative overflow-hidden">
+        <div className="bg-gradient-to-br from-[#3B0764] via-[#5B21B6] to-[#4C1D95] px-4 sm:px-6 py-6 sm:py-7 text-center relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px] opacity-10"></div>
           <div className="relative z-10 flex flex-col items-center">
             <h2 className="text-[22px] sm:text-[26px] font-black text-white tracking-tight drop-shadow-md leading-snug">
               {storeInfo?.name || data.storeName}
             </h2>
-            <div className="mt-2.5 inline-flex items-center px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 shadow-xs">
-              <h1 className="text-[16px] sm:text-[18px] font-extrabold text-purple-50 tracking-tight">
-                {data.formTitle}
-              </h1>
-            </div>
           </div>
         </div>
         
         <div className="px-3 sm:px-6 py-4 sm:py-7">
+          {/* 폼 제목: 상호명과 분리해서 눈에 잘 띄게 크게 표시 */}
+          <div className="order-first text-center mb-5 pt-1">
+            <h1 className={`text-[22px] sm:text-[25px] font-black tracking-tight leading-snug break-keep text-[#2E1065]`}>
+              {data.formTitle}
+            </h1>
+            <div className={`mt-2.5 mx-auto w-10 h-[3px] rounded-full bg-[#7C3AED]`}></div>
+            {String(data.eventPeriod || '').trim() && (
+              <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-5 py-2 rounded-2xl bg-amber-50 border-2 border-amber-200 text-[14px] font-extrabold text-amber-900 shadow-[0_1px_4px_rgba(180,120,20,0.12)]">
+                <span className="text-amber-700 text-[12.5px]">행사기간</span>
+                <span className="font-black">{String(data.eventPeriod).trim()}</span>
+              </div>
+            )}
+          </div>
           {storeInfo && (storeInfo.name || storeInfo.ownerName || storeInfo.address || storeInfo.phone || storeInfo.hours || storeInfo.closedDays) && (
             <div className="mb-6">
               <button 

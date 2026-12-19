@@ -22,6 +22,7 @@ export default function FormBuilder() {
   const [formTitle, setFormTitle] = useState('새로운 맞춤형 신청서');
   const [formDescription, setFormDescription] = useState('');
   const [submitButtonText, setSubmitButtonText] = useState('');
+  const [eventPeriod, setEventPeriod] = useState('');
   const [savedForms, setSavedForms] = useState<any[]>([]);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
   const [copiedFormId, setCopiedFormId] = useState<string | null>(null);
@@ -62,6 +63,7 @@ export default function FormBuilder() {
         if (parsed.formTitle) setFormTitle(parsed.formTitle);
         if (parsed.formDescription !== undefined) setFormDescription(parsed.formDescription);
         if (parsed.submitButtonText !== undefined) setSubmitButtonText(parsed.submitButtonText);
+        if (parsed.eventPeriod !== undefined) setEventPeriod(parsed.eventPeriod);
         if (parsed.fields && parsed.fields.length > 0) setFields(parsed.fields);
       } catch (e) {
         console.error("Draft parsing error", e);
@@ -105,12 +107,13 @@ export default function FormBuilder() {
         formTitle,
         formDescription,
         submitButtonText: submitButtonText.trim(),
+        eventPeriod: eventPeriod.trim(),
         fields
       });
       localStorage.setItem(`ssakdaform_draft_${activeStoreId}`, draftStr);
       localStorage.setItem('ssakdaform_draft', draftStr);
     }
-  }, [storeName, formTitle, formDescription, fields, isLoaded]);
+  }, [storeName, formTitle, formDescription, eventPeriod, fields, isLoaded]);
 
   const addField = (type: FieldType) => {
     setFields([...fields, { 
@@ -193,7 +196,7 @@ export default function FormBuilder() {
   };
 
   const handlePreview = () => {
-    localStorage.setItem('ssakdaform_preview', JSON.stringify({ storeName, formTitle, formDescription, fields }));
+    localStorage.setItem('ssakdaform_preview', JSON.stringify({ storeName, formTitle, formDescription, eventPeriod: eventPeriod.trim(), fields }));
     
     // 모바일 크기에 맞춘 팝업창 띄우기 (화면 중앙 정렬)
     const width = 480;
@@ -215,6 +218,7 @@ export default function FormBuilder() {
       setStoreName(loggedIn?.store_name || '내 매장 이름');
       setFormTitle('새로운 맞춤형 신청서');
       setFormDescription('');
+      setEventPeriod('');
       setFields([{ id: Date.now(), type: 'text', label: '이름', placeholder: '이름을 입력하세요', required: true }]);
       setFormKey(prev => prev + 1);
     }
@@ -226,6 +230,7 @@ export default function FormBuilder() {
     setStoreName(loggedIn?.store_name || '내 매장 이름');
     setFormTitle('새로운 맞춤형 신청서');
     setFormDescription('');
+    setEventPeriod('');
     setFields([{ id: Date.now(), type: 'text', label: '이름', placeholder: '이름을 입력하세요', required: true }]);
     setFormKey(prev => prev + 1);
   };
@@ -266,6 +271,7 @@ export default function FormBuilder() {
     setFormTitle(form.formTitle || '');
     setFormDescription(form.formDescription || '');
     setSubmitButtonText(form.submitButtonText || '');
+    setEventPeriod(form.eventPeriod || '');
     setFields(
       form.fields && form.fields.length > 0
         ? form.fields.map((f: any, idx: number) => ({ ...f, id: f.id || Date.now() + idx }))
@@ -309,6 +315,7 @@ export default function FormBuilder() {
             formTitle,
             formDescription,
             submitButtonText: submitButtonText.trim(),
+            eventPeriod: eventPeriod.trim(),
             fields
           };
         }
@@ -332,6 +339,7 @@ export default function FormBuilder() {
         formTitle,
         formDescription,
         submitButtonText: submitButtonText.trim(),
+        eventPeriod: eventPeriod.trim(),
         fields
       };
       const normalizedExisting = existingForms.map((f, idx) => ({
@@ -389,6 +397,17 @@ export default function FormBuilder() {
                   onChange={(e) => setFormTitle(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white" 
                 />
+              </div>
+              <div>
+                <label className="block text-[13px] font-medium text-gray-700 mb-1">행사·예약 기간 (선택)</label>
+                <input 
+                  type="text" 
+                  defaultValue={eventPeriod}
+                  onChange={(e) => setEventPeriod(e.target.value)}
+                  placeholder="예: 12월 20일 ~ 12월 28일 (비워두면 표시되지 않아요)"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white" 
+                />
+                <p className="text-[11.5px] text-gray-400 mt-1">적어두면 고객 화면 위쪽에 기간이 예쁘게 표시됩니다.</p>
               </div>
               <div>
                 <label className="block text-[13px] font-medium text-gray-700 mb-1">사장님 안내글 (고객에게 전달할 내용)</label>
