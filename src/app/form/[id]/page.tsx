@@ -9,6 +9,8 @@ import { getSmartPlaceholder } from '@/lib/formUtils';
 import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 import ShopLinkList from '@/app/components/ShopLinkList';
+import AccountInfoCard from '@/app/components/AccountInfoCard';
+import StoreBadgeRow from '@/app/components/StoreBadgeRow';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
 import CustomerSaleSection from '@/app/components/CustomerSaleSection';
 import { trackStoreVisit } from '@/lib/visitTracker';
@@ -613,9 +615,10 @@ export default function CustomerFormPage({
   };
 
   const isResumeForm = id === 'resume-preset';
-  // 매장 대표 화면(/store/매장ID)으로 열린 단골가입 폼: 가입 입력칸이 위로 오도록 부가 메뉴는 폼 아래로 보냄
-  const isMainStoreForm = overrideFormCode === '__main__';
-  // 간결한 상단 스타일(얼은 계좌·파스텔 버튼·얼은 조회)을 쓰는 화면: 대표 가입 화면 + 간편 택배 접수 화면
+  // 고객에게 보이는 모든 간편폼(대표 가입 화면, 사전예약 등 맞춤폼)에 새 디자인(뱃지 한 줄 + 얼은 계좌·조회 + 입력칸 위로)을 적용
+  const isMainStoreForm = !isResumeForm && id !== 'delivery-preset';
+  // 매장 대표 가입 화면(/store/매장ID)에서만 쓰는 '단골 등록' 제목 스타일 구분용
+  const isStoreSignupForm = overrideFormCode === '__main__';
   const isCompactTop = isMainStoreForm || id === 'delivery-preset';
 
   return (
@@ -700,83 +703,24 @@ export default function CustomerFormPage({
             </div>
           )}
 
-          {/* 이력서 폼이 아닐 때만 결제 및 계좌 안내 노출 */}
-          {!isResumeForm && (accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-            <div className={`${isCompactTop ? `${isMainStoreForm ? 'order-[5] ' : ''}mb-3 bg-[#FBF5E8] border-[#E8D9B8] rounded-xl px-3.5 py-2.5` : 'mb-6 bg-[#F8F5FF] border-purple-200 rounded-2xl px-4 py-3.5'} border`}>
-              <div className={`flex items-center gap-2 ${isCompactTop ? 'mb-1' : 'mb-2'}`}>
-                <CreditCard className={`${isCompactTop ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-purple-500`} />
-                <h2 className={`font-bold text-purple-950 ${isCompactTop ? 'text-[12px]' : 'text-[14px]'}`}>결제 및 계좌 안내</h2>
-              </div>
-              
-              <div className="space-y-1.5">
-                {accounts.map((acc, idx) => (
-                  <div key={idx} className="flex items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 flex-1">
-                      <span className={`${isCompactTop ? 'text-[12px]' : 'text-[13px]'} font-bold text-purple-700`}>{acc.bank}</span>
-                      <span className={`${isCompactTop ? 'text-[15px]' : 'text-[17px]'} font-bold font-mono text-gray-900 tracking-tight`}>{acc.accountNumber}</span>
-                      <span className={`${isCompactTop ? 'text-[12px]' : 'text-[13px]'} font-medium text-gray-500`}>{acc.holder}</span>
-                    </div>
-                    <button 
-                      type="button"
-                      onClick={() => handleCopyAccount(acc.accountNumber)}
-                      className="flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white rounded-lg text-[12px] font-bold text-gray-700 hover:bg-gray-50 active:scale-95 transition-all shrink-0 shadow-sm border border-purple-100"
-                    >
-                      {copiedAccount === acc.accountNumber ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-                      <span>{copiedAccount === acc.accountNumber ? '복사됨' : '복사'}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {storeInfo && storeInfo.paymentLink && (
-                <div className="mt-4 pt-4 border-t border-purple-200/50">
-                  <h3 className="text-[12px] font-bold text-purple-950 mb-2">비대면 카드 결제</h3>
-                  <a 
-                    href={storeInfo.paymentLink.startsWith('http') ? storeInfo.paymentLink : `https://${storeInfo.paymentLink}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-[#5B21B6] hover:bg-[#4C1D95] text-white font-bold rounded-xl transition-colors text-[14px] shadow-sm active:scale-[0.98]"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    결제하러 가기
-                  </a>
-                </div>
-              )}
-            </div>
+          {/* 결제 및 계좌 안내: 접이식 (이름·계좌번호는 누를 때만 표시) */}
+          {!isResumeForm && (
+            <AccountInfoCard
+              accounts={accounts}
+              paymentLink={storeInfo?.paymentLink}
+              className={isMainStoreForm ? 'order-[5] mb-2' : 'mb-3'}
+            />
           )}
 
-          {/* 🔥 실시간 단골 깜짝 특가 팝업 & 홈화면 푸시 알림 구독 영역 */}
-          {!isResumeForm && id !== 'delivery-preset' && !isMainStoreForm && (
-            <div>
-              <CustomerSaleSection
-                storeId={targetStoreId}
-                storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-              />
-            </div>
-          )}
-
-          {/* ⭐ 대표 가입 화면 전용: 세일 · 블로그 · 당근마켓 · 택배접수 4개 뱃지 버튼을 한 줄에 나란히 */}
-          {isMainStoreForm && !isResumeForm && id !== 'delivery-preset' && (
-            <div className="order-[4] grid grid-cols-4 gap-2 mb-4">
-              <CustomerSaleSection
-                storeId={targetStoreId}
-                storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-                badgeMode
-              />
-              <ShopLinkList
-                links={storeInfo?.shopLinks}
-                storeId={targetStoreId}
-                hideDefaultDelivery={true}
-                asBadges
-              />
-              {storeInfo?.showDeliveryButton !== false && (
-                <a
-                  href={`/form/delivery-preset?store=${encodeURIComponent(targetStoreId)}`}
-                  className="h-[46px] rounded-xl border border-[#B5D6BA] bg-[#E4F1E6] hover:bg-[#D6EAD9] text-[#1F5130] text-[13.5px] font-extrabold tracking-tight shadow-[0_1px_3px_rgba(31,81,48,0.10)] flex items-center justify-center transition-colors active:scale-[0.97]"
-                >
-                  택배접수
-                </a>
-              )}
-            </div>
+          {/* 세일 · 블로그 · 당근마켓 · 택배접수 뱃지 버튼을 한 줄에 나란히 (모든 간편폼 공통) */}
+          {isMainStoreForm && (
+            <StoreBadgeRow
+              storeId={targetStoreId}
+              storeName={storeInfo?.name || data?.storeName || '우리 매장'}
+              shopLinks={storeInfo?.shopLinks}
+              showDelivery={storeInfo?.showDeliveryButton !== false}
+              className="order-[4] mb-4"
+            />
           )}
 
           {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
@@ -789,14 +733,6 @@ export default function CustomerFormPage({
                 asBadges
               />
             </div>
-          )}
-          {!isResumeForm && !isMainStoreForm && id !== 'delivery-preset' && (
-            <ShopLinkList
-              links={storeInfo?.shopLinks}
-              storeId={targetStoreId}
-              hideDefaultDelivery={true}
-              className="mb-3 space-y-2"
-            />
           )}
 
           {/* 📦 기본 제공 [간편 택배 접수] & [직원채용 이력서] 바로가기 버튼 (설정에서 표시/숨김 선택 가능) */}
@@ -1251,10 +1187,10 @@ export default function CustomerFormPage({
                   )}
 
                   {otherFields.length > 0 && (
-                    <div className={`${isMainStoreForm ? 'bg-[#FBF8FF] border-purple-200' : 'bg-gray-100 border-gray-300'} border rounded-2xl p-3.5 sm:p-5 shadow-sm`}>
+                    <div className={`${isStoreSignupForm ? 'bg-[#FBF8FF] border-purple-200' : 'bg-gray-100 border-gray-300'} border rounded-2xl p-3.5 sm:p-5 shadow-sm`}>
                       <h3 className="font-extrabold text-gray-800 mb-3.5 text-base flex items-center gap-2">
-                        <span className={`w-2 h-6 ${isResumeForm ? 'bg-emerald-600' : isMainStoreForm ? 'bg-[#5B21B6]' : 'bg-gray-500'} rounded-full inline-block`}></span>
-                        {isResumeForm ? '지원자 이력서 정보' : (senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : isMainStoreForm ? '단골 등록 · 이름과 연락처를 남겨주세요' : '입력 정보'}
+                        <span className={`w-2 h-6 ${isResumeForm ? 'bg-emerald-600' : isStoreSignupForm ? 'bg-[#5B21B6]' : 'bg-gray-500'} rounded-full inline-block`}></span>
+                        {isResumeForm ? '지원자 이력서 정보' : (senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : isStoreSignupForm ? '단골 등록 · 이름과 연락처를 남겨주세요' : '입력 정보'}
                       </h3>
                       <div>
                         {otherFields.map((f: any) => renderField(f, 'other'))}

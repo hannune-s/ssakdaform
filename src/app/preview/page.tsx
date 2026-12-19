@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
 import ShopLinkList from '@/app/components/ShopLinkList';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
+import AccountInfoCard from '@/app/components/AccountInfoCard';
+import StoreBadgeRow from '@/app/components/StoreBadgeRow';
 import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, ShoppingBag, ExternalLink } from 'lucide-react';
 
 type FieldType = 'text' | 'number' | 'phone' | 'date' | 'textarea' | 'checkbox' | 'address';
@@ -217,64 +219,36 @@ export default function PreviewPage() {
               )}
             </div>
           )}
-          {(accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-            <div className="mb-6 bg-[#F8F5FF] border border-purple-200 rounded-2xl px-4 py-3.5">
-              <div className="flex items-center gap-2 mb-2">
-                <CreditCard className="w-4 h-4 text-purple-500" />
-                <h2 className="font-bold text-purple-950 text-[14px]">결제 및 계좌 안내</h2>
-              </div>
-              
-              <div className="space-y-1.5">
-                {accounts.map((acc, idx) => (
-                  <div key={idx} className="flex items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 flex-1">
-                      <span className="text-[13px] font-bold text-purple-700">{acc.bank}</span>
-                      <span className="text-[17px] font-bold font-mono text-gray-900 tracking-tight">{acc.accountNumber}</span>
-                      <span className="text-[13px] font-medium text-gray-500">{acc.holder}</span>
-                    </div>
-                    <button 
-                      type="button"
-                      onClick={() => handleCopyAccount(acc.accountNumber)}
-                      className="flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white rounded-lg text-[12px] font-bold text-gray-700 hover:bg-gray-50 active:scale-95 transition-all shrink-0 shadow-sm border border-purple-100"
-                    >
-                      {copiedAccount === acc.accountNumber ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-                      <span>{copiedAccount === acc.accountNumber ? '복사됨' : '복사'}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {storeInfo && storeInfo.paymentLink && (
-                <div className="mt-4 pt-4 border-t border-purple-200/50">
-                  <h3 className="text-[12px] font-bold text-purple-950 mb-2">비대면 카드 결제</h3>
-                  <a 
-                    href={storeInfo.paymentLink.startsWith('http') ? storeInfo.paymentLink : `https://${storeInfo.paymentLink}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-[#5B21B6] hover:bg-[#4C1D95] text-white font-bold rounded-xl transition-colors text-[14px] shadow-sm active:scale-[0.98]"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    결제하러 가기
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
+          {/* 세일 · 블로그 · 당근마켓 · 택배접수 뱃지 한 줄 (미리보기) */}
+          <StoreBadgeRow
+            storeId={getActiveStoreId()}
+            storeName={storeInfo?.name || data?.storeName || '우리 매장'}
+            shopLinks={storeInfo?.shopLinks}
+            showDelivery={storeInfo?.showDeliveryButton !== false}
+            previewMode
+            className="mb-4"
+          />
 
-          {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
-          <ShopLinkList links={storeInfo?.shopLinks} className="mb-5 space-y-2.5" />
+          {/* 결제 및 계좌 안내: 접이식 */}
+          <AccountInfoCard
+            accounts={accounts}
+            paymentLink={storeInfo?.paymentLink}
+            className="mb-2"
+          />
 
-          {/* 🔍 내 접수 / 배송 조회 버튼 및 조회 모달 */}
+          {/* 🔍 내 접수 / 배송 조회 (얼은 한 줄) */}
           <CustomerLookupSection
             storeId={getActiveStoreId()}
             storeName={storeInfo?.name || data?.storeName || '우리 매장'}
-            className="mb-6"
+            className="mb-4"
+            compact
           />
 
           {data.formDescription && (
             <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm">
               <h3 className="font-bold text-amber-900 text-[14px] mb-2 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                사장님 안내사항
+                사장님의 한마디
               </h3>
               <div className="text-[13.5px] text-amber-900/80 leading-relaxed whitespace-pre-wrap">
                 {data.formDescription}

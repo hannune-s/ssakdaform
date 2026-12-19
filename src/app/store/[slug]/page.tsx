@@ -31,6 +31,8 @@ import { supabase } from '@/lib/supabase';
 import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 import ShopLinkList from '@/app/components/ShopLinkList';
+import AccountInfoCard from '@/app/components/AccountInfoCard';
+import StoreBadgeRow from '@/app/components/StoreBadgeRow';
 import CustomerFormPage from '@/app/form/[id]/page';
 import { trackStoreVisit } from '@/lib/visitTracker';
 
@@ -446,81 +448,33 @@ export default function StoreHubPage() {
           </div>
         )}
 
-        {/* 계좌 안내 영역 */}
-        {(accounts.length > 0 || (storeInfo && storeInfo.paymentLink)) && (
-          <div className="mb-6 bg-[#F8F5FF] border border-purple-200 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-2 mb-2">
-              <CreditCard className="w-4 h-4 text-purple-500" />
-              <h2 className="font-bold text-purple-950 text-[14px]">결제 및 계좌 안내</h2>
-            </div>
-            
-            <div className="space-y-1.5">
-              {accounts.map((acc, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 flex-1">
-                    <span className="text-[13px] font-bold text-purple-700">{acc.bank}</span>
-                    <span className="text-[17px] font-bold font-mono text-gray-900 tracking-tight">{acc.accountNumber}</span>
-                    <span className="text-[13px] font-medium text-gray-500">{acc.holder}</span>
-                  </div>
-                  <button 
-                    onClick={() => handleCopyAccount(acc.accountNumber)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white rounded-lg text-[12px] font-bold text-gray-700 hover:bg-gray-50 active:scale-95 transition-all shrink-0 shadow-sm border border-purple-100"
-                  >
-                    {copiedAccount === acc.accountNumber ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-                    <span>{copiedAccount === acc.accountNumber ? '복사됨' : '복사'}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-            {storeInfo && storeInfo.paymentLink && (
-              <div className="mt-4 pt-4 border-t border-purple-200/50">
-                <h3 className="text-[12px] font-bold text-purple-950 mb-2">비대면 카드 결제</h3>
-                <a 
-                  href={storeInfo.paymentLink.startsWith('http') ? storeInfo.paymentLink : `https://${storeInfo.paymentLink}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-center gap-2 w-full py-2.5 bg-[#5B21B6] hover:bg-[#4C1D95] text-white font-bold rounded-xl transition-colors text-[14px] shadow-sm active:scale-[0.98]"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  결제하러 가기
-                </a>
-              </div>
-            )}
-          </div>
-        )}
+        {/* 계좌 안내: 접이식 (이름·계좌번호는 누를 때만 표시) */}
+        <AccountInfoCard accounts={accounts} paymentLink={storeInfo?.paymentLink} className="mb-3" />
 
         {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
-        <ShopLinkList links={storeInfo?.shopLinks} className="mb-5 space-y-2.5" />
+        <StoreBadgeRow
+          storeId={slug}
+          storeName={displayStoreName}
+          shopLinks={storeInfo?.shopLinks}
+          showDelivery={false}
+          className="mb-3"
+        />
 
-        {/* 🔍 내 접수 / 배송 조회 버튼 (간편 택배 접수 바로 위) */}
-        <div className="mb-5">
+        {/* 🔍 내 접수 / 배송 조회 (얼은 한 줄) */}
+        <div className="mb-4">
           <button
             type="button"
             onClick={openLookupModal}
-            className="w-full text-left group relative p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#4C1D95] via-[#6D28D9] to-[#7E22CE] text-white shadow-[0_8px_24px_rgba(91,33,182,0.28)] hover:shadow-[0_12px_30px_rgba(91,33,182,0.38)] transition-all duration-300 flex items-center gap-4 hover:-translate-y-0.5 active:scale-[0.99] overflow-hidden border border-white/20"
+            className="w-full h-[46px] rounded-xl border border-[#D3C3F2] bg-[#F1EAFC] hover:bg-[#E7DCFA] px-3.5 flex items-center justify-between text-[#3B0764] shadow-[0_1px_3px_rgba(76,29,149,0.10)] transition-colors active:scale-[0.99]"
           >
-            <div className="absolute -right-8 -top-8 w-32 h-32 bg-white/15 rounded-full blur-2xl pointer-events-none"></div>
-            <div className="absolute -left-6 -bottom-8 w-24 h-24 bg-fuchsia-300/20 rounded-full blur-xl pointer-events-none"></div>
-            <div className="relative z-10 p-3 rounded-xl bg-white text-[#5B21B6] shadow-md flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <Search className="w-6 h-6 stroke-[2.4]" />
-            </div>
-            <div className="relative z-10 flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-0.5">
-                <h3 className="font-extrabold text-white text-[16.5px] sm:text-[17.5px] tracking-tight drop-shadow-sm">
-                  내 접수 / 배송 조회
-                </h3>
-                <span className="px-2 py-0.5 text-[10.5px] font-extrabold bg-amber-300 text-purple-950 rounded-full shadow-sm">
-                  실시간 확인
-                </span>
-              </div>
-              <p className="text-[12.5px] sm:text-[13px] text-purple-50 font-medium truncate">
-                이름과 연락처로 송장번호·예약·주문 상태를 확인하세요
-              </p>
-            </div>
-            <div className="relative z-10 flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/20 group-hover:bg-white/30 backdrop-blur-sm text-white text-[12px] font-extrabold transition-colors shrink-0 border border-white/25">
-              <span>조회</span>
-              <ChevronRight className="w-4 h-4" />
-            </div>
+            <span className="flex items-center gap-2 text-[13.5px] font-bold tracking-tight">
+              <Search className="w-4 h-4 text-[#7C3AED]" />
+              내 접수 / 배송 조회
+            </span>
+            <span className="flex items-center text-[12px] font-semibold text-[#6D28D9]">
+              조회
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
           </button>
         </div>
 
