@@ -19,6 +19,7 @@ import AccountInfoCard from '@/app/components/AccountInfoCard';
 import StoreBadgeRow from '@/app/components/StoreBadgeRow';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
 import CustomerSaleSection from '@/app/components/CustomerSaleSection';
+import SmartOwnerMessage from '@/app/components/SmartOwnerMessage';
 import {
   PricedQuantityControl,
   PricedTotalDepositBox
@@ -846,14 +847,12 @@ export default function CustomerFormPage({
           )}
 
           {data.formDescription && (
-            <div className={`mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm ${isMainStoreForm ? 'order-[7]' : ''}`}>
-              <h3 className="font-bold text-amber-900 text-[14px] mb-2 flex items-center gap-1.5">
+            <div className={`mb-6 bg-amber-50/90 border border-amber-200 rounded-2xl px-4 sm:px-5 py-4 shadow-sm ${isMainStoreForm ? 'order-[7]' : ''}`}>
+              <h3 className="font-extrabold text-amber-950 text-[14px] mb-2.5 pb-2 border-b border-amber-200/60 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                 사장님의 한마디
               </h3>
-              <div className="text-[13.5px] text-amber-900/80 leading-relaxed whitespace-pre-wrap">
-                {data.formDescription}
-              </div>
+              <SmartOwnerMessage text={data.formDescription} />
             </div>
           )}
 

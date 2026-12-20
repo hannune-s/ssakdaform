@@ -1,7 +1,7 @@
 "use client";
 import { getSmartPlaceholder, parseNumericPrice, formatCommaNumber, getEffectiveUnitLabel } from "@/lib/formUtils";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Eye, Link as LinkIcon, RotateCcw, Copy, Check, Pencil, Trash2, PlusCircle, ExternalLink, GripVertical, ArrowUp, ArrowDown, Star, Calculator } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
@@ -33,6 +33,7 @@ export default function FormBuilder() {
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [openPricePanelIds, setOpenPricePanelIds] = useState<Record<number, boolean>>({});
+  const descTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [fields, setFields] = useState<FormField[]>([
     { id: 1, type: 'text', label: '이름', placeholder: '이름을 입력하세요', required: true }
   ]);
@@ -197,6 +198,36 @@ export default function FormBuilder() {
       
       return updatedField;
     }));
+  };
+
+  const handleWrapBold = () => {
+    const el = descTextareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const current = formDescription || '';
+    const selected = current.slice(start, end);
+
+    if (selected) {
+      // 이미 **...**로 감싸져 있으면 토글 해제, 아니면 **...**로 감싸기
+      const isAlreadyWrapped =
+        selected.startsWith('**') && selected.endsWith('**') && selected.length > 4;
+      const replacement = isAlreadyWrapped ? selected.slice(2, -2) : `**${selected}**`;
+      const next = current.slice(0, start) + replacement + current.slice(end);
+      setFormDescription(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start, start + replacement.length);
+      });
+    } else {
+      const sample = '**강조할 글자**';
+      const next = current.slice(0, start) + sample + current.slice(end);
+      setFormDescription(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start + 2, start + 2 + 6);
+      });
+    }
   };
 
   const handlePreview = () => {
@@ -414,14 +445,30 @@ export default function FormBuilder() {
                 <p className="text-[11.5px] text-gray-400 mt-1">적어두면 고객 화면 위쪽에 기간이 예쁘게 표시됩니다.</p>
               </div>
               <div>
-                <label className="block text-[13px] font-medium text-gray-700 mb-1">사장님 안내글 (고객에게 전달할 내용)</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[13px] font-medium text-gray-700">
+                    사장님 안내글 (고객에게 전달할 내용)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleWrapBold}
+                    className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-gray-300 hover:border-amber-400 text-[11.5px] font-black text-gray-800 transition-colors shadow-2xs"
+                    title="안내글에서 강조할 단어를 드래그한 뒤 누르면 굵게 표시됩니다"
+                  >
+                    B 굵게
+                  </button>
+                </div>
                 <textarea 
-                  defaultValue={formDescription}
+                  ref={descTextareaRef}
+                  value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
                   placeholder="예: 주문 전 필독사항, 제작 기간 안내 등을 적어주세요."
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] resize-y bg-white" 
-                  rows={4}
+                  rows={5}
                 />
+                <p className="text-[11px] text-gray-400 mt-1 leading-snug">
+                  ■ 소제목, &gt; 항목 : 설명, ★ 주의사항, 0,000원 가격은 자동으로 굵게 정리됩니다. 특정 단어만 강조하려면 드래그 후 [B 굵게]를 눌러주세요.
+                </p>
               </div>
               <div>
                 <label className="block text-[13px] font-medium text-gray-700 mb-1">하단 제출 버튼 이름 (선택)</label>
