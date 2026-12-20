@@ -175,7 +175,7 @@ export default function StoreHubPage() {
           hours: storeMeta.data.hours || resolvedStore?.hours || '',
           closedDays: storeMeta.data.closedDays || resolvedStore?.closedDays || '',
           extraNotice: storeMeta.data.extraNotice || resolvedStore?.extraNotice || '',
-          shopLinks: Array.isArray(storeMeta.data.shopLinks) && storeMeta.data.shopLinks.length > 0
+          shopLinks: Array.isArray(storeMeta.data.shopLinks)
             ? storeMeta.data.shopLinks
             : (resolvedStore?.shopLinks || [])
         };

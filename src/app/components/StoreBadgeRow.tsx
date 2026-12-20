@@ -9,6 +9,7 @@ interface ShopLinkItem {
   title?: string;
   url?: string;
   subtitle?: string;
+  visible?: boolean;
 }
 
 const GRID_COLS: Record<number, string> = {
@@ -96,7 +97,7 @@ export default function StoreBadgeRow({
   const currentPathname = (usePathname() || '').replace(/\/+$/, '');
 
   const validLinks = (Array.isArray(shopLinks) ? shopLinks : []).filter(l => {
-    if (!l || !l.url || String(l.url).trim() === '') return false;
+    if (!l || l.visible === false || !l.url || String(l.url).trim() === '') return false;
     const t = String(l.title || '');
     const u = String(l.url || '');
     if (t.includes('택배') || u.includes('delivery-preset')) return false;

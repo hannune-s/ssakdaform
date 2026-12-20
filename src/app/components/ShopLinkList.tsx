@@ -6,6 +6,7 @@ interface ShopLinkItem {
   title?: string;
   url?: string;
   subtitle?: string;
+  visible?: boolean;
 }
 
 export default function ShopLinkList({
@@ -24,7 +25,7 @@ export default function ShopLinkList({
   className?: string;
 }) {
   const rawLinks = Array.isArray(links)
-    ? links.filter(l => l && l.url && String(l.url).trim() !== '')
+    ? links.filter(l => l && l.visible !== false && l.url && String(l.url).trim() !== '')
     : [];
 
   const hasCustomDeliveryLink = rawLinks.some(l => {

@@ -289,7 +289,7 @@ export default function CustomerFormPage({
           hours: storeMeta.data.hours || resolvedInfo?.hours || '',
           closedDays: storeMeta.data.closedDays || resolvedInfo?.closedDays || '',
           extraNotice: storeMeta.data.extraNotice || resolvedInfo?.extraNotice || '',
-          shopLinks: Array.isArray(storeMeta.data.shopLinks) && storeMeta.data.shopLinks.length > 0
+          shopLinks: Array.isArray(storeMeta.data.shopLinks)
             ? storeMeta.data.shopLinks
             : (resolvedInfo?.shopLinks || []),
           showDeliveryButton:

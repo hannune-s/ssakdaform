@@ -8,7 +8,9 @@ import { getActiveStoreId, getLoggedInStore, setLoggedInStore } from '@/lib/stor
 
 export default function SettingsPage() {
   const [accounts, setAccounts] = useState([{ bank: '', accountNumber: '', holder: '' }]);
-  const [shopLinks, setShopLinks] = useState<{ title: string; url: string; subtitle?: string }[]>([{ title: '', url: '', subtitle: '' }]);
+  const [shopLinks, setShopLinks] = useState<{ title: string; url: string; subtitle?: string; visible?: boolean }[]>([
+    { title: '', url: '', subtitle: '', visible: true }
+  ]);
   const [storeInfo, setStoreInfo] = useState<any>({
     name: '',
     ownerName: '',
@@ -44,9 +46,24 @@ export default function SettingsPage() {
     setIsPostcodeOpen(false);
   };
 
+  const resolveSettingsStoreId = () => {
+    let sid = getActiveStoreId();
+    if (typeof window !== 'undefined') {
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (isLocalhost) {
+        const previewParam = new URLSearchParams(window.location.search).get('previewStore');
+        if (previewParam && previewParam.trim()) {
+          sid = previewParam.trim();
+        }
+      }
+    }
+    return sid;
+  };
+
   useEffect(() => {
     async function loadData() {
-      const activeStoreId = getActiveStoreId();
+      const activeStoreId = resolveSettingsStoreId();
       const loggedIn = getLoggedInStore();
 
       let initialStore: any = {
@@ -60,7 +77,7 @@ export default function SettingsPage() {
         showDeliveryButton: true,
         showResumeButton: true
       };
-      let loadedShopLinks: { title: string; url: string }[] = [];
+      let loadedShopLinks: { title: string; url: string; subtitle?: string; visible?: boolean }[] = [];
 
       // 1. DB에서 최신 매장 기본 정보 로드
       const { data: storeRow } = await supabase
@@ -128,7 +145,7 @@ export default function SettingsPage() {
               ? Boolean(myMeta.data.showResumeButton)
               : initialStore.showResumeButton
         };
-        if (Array.isArray(myMeta.data.shopLinks) && myMeta.data.shopLinks.length > 0) {
+        if (Array.isArray(myMeta.data.shopLinks)) {
           loadedShopLinks = myMeta.data.shopLinks;
         }
       }
@@ -173,21 +190,27 @@ export default function SettingsPage() {
   };
 
   const handleAddShopLink = () => {
-    if (shopLinks.length >= 3) {
-      alert('쇼핑몰/외부 링크는 최대 3개까지 등록 가능합니다.');
+    if (shopLinks.length >= 6) {
+      alert('쇼핑몰/외부 링크는 최대 6개까지 등록 가능합니다.');
       return;
     }
-    setShopLinks([...shopLinks, { title: '', url: '', subtitle: '' }]);
+    setShopLinks([...shopLinks, { title: '', url: '', subtitle: '', visible: true }]);
   };
 
   const handleRemoveShopLink = (index: number) => {
     const nextLinks = shopLinks.filter((_, i) => i !== index);
-    setShopLinks(nextLinks.length > 0 ? nextLinks : [{ title: '', url: '', subtitle: '' }]);
+    setShopLinks(nextLinks.length > 0 ? nextLinks : [{ title: '', url: '', subtitle: '', visible: true }]);
   };
 
   const handleShopLinkChange = (index: number, field: 'title' | 'url' | 'subtitle', value: string) => {
     const nextLinks = [...shopLinks];
     nextLinks[index] = { ...nextLinks[index], [field]: value };
+    setShopLinks(nextLinks);
+  };
+
+  const handleToggleShopLinkVisible = (index: number, checked: boolean) => {
+    const nextLinks = [...shopLinks];
+    nextLinks[index] = { ...nextLinks[index], visible: checked };
     setShopLinks(nextLinks);
   };
 
@@ -207,13 +230,19 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     setIsSaved(false);
-    const activeStoreId = getActiveStoreId();
+    const activeStoreId = resolveSettingsStoreId();
+    const isLoggedInTarget = getLoggedInStore()?.store_id === activeStoreId;
     const loggedIn = getLoggedInStore();
     const combinedAddress = [String(storeInfo.address || '').trim(), String(storeInfo.addressDetail || '').trim()]
       .filter(Boolean)
       .join(' ');
     const validShopLinks = shopLinks
-      .map(l => ({ title: l.title.trim(), url: l.url.trim(), subtitle: (l.subtitle || '').trim() }))
+      .map(l => ({
+        title: l.title.trim(),
+        url: l.url.trim(),
+        subtitle: (l.subtitle || '').trim(),
+        visible: l.visible !== false
+      }))
       .filter(l => l.url !== '');
 
     const payloadToSave = {
@@ -224,9 +253,11 @@ export default function SettingsPage() {
     };
     setStoreInfo(payloadToSave);
     
-    // 로컬 스토리지 저장 (매장별 키 + 기본 키)
+    // 로컬 스토리지 저장 (매장별 키 + 로그인된 본인 매장일 때만 기본 키 갱신)
     localStorage.setItem(`ssakdaform_store_details_${activeStoreId}`, JSON.stringify(payloadToSave));
-    localStorage.setItem('ssakdaform_store_details', JSON.stringify(payloadToSave));
+    if (isLoggedInTarget || activeStoreId === getActiveStoreId()) {
+      localStorage.setItem('ssakdaform_store_details', JSON.stringify(payloadToSave));
+    }
 
     const validAccounts = accounts.filter(acc => acc.bank.trim() !== '' || acc.accountNumber.trim() !== '');
     
@@ -244,9 +275,9 @@ export default function SettingsPage() {
         .select('*')
         .maybeSingle();
 
-      if (updatedStore) {
+      if (isLoggedInTarget && updatedStore) {
         setLoggedInStore(updatedStore);
-      } else if (loggedIn) {
+      } else if (isLoggedInTarget && loggedIn) {
         setLoggedInStore({
           ...loggedIn,
           store_name: payloadToSave.name,
@@ -605,47 +636,48 @@ export default function SettingsPage() {
           </div>
 
           <div className="space-y-3">
-            {shopLinks.map((linkItem, index) => (
-              <div
-                key={index}
-                className="p-3.5 border border-gray-200 rounded-xl bg-gray-50/50 flex flex-col gap-2.5 relative group w-full"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 w-full">
-                  <div className="w-full sm:w-[38%] shrink-0">
-                    <label className="block text-[11px] font-semibold text-gray-500 mb-1">
-                      링크 제목 (고객이 누를 버튼 이름)
-                    </label>
-                    <input
-                      type="text"
-                      value={linkItem.title}
-                      onChange={(e) => handleShopLinkChange(index, 'title', e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
-                      placeholder="예) 공식 쇼핑몰 바로가기"
-                    />
-                  </div>
-
-                  <div className="flex-1 min-w-0 flex items-end gap-1.5">
-                    <div className="flex-1 min-w-0">
-                      <label className="block text-[11px] font-semibold text-gray-500 mb-1">
-                        연결할 인터넷 주소 (URL)
-                      </label>
-                      <div className="relative">
-                        <Globe className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            {shopLinks.map((linkItem, index) => {
+              const isVisible = linkItem.visible !== false;
+              return (
+                <div
+                  key={index}
+                  className={`p-3.5 sm:p-4 border rounded-xl flex flex-col gap-3 relative group w-full transition-colors ${
+                    isVisible
+                      ? 'border-gray-200 bg-gray-50/50'
+                      : 'border-dashed border-gray-300 bg-gray-100/60'
+                  }`}
+                >
+                  {/* 상단 바: 링크 번호 + 메인화면 표시/숨김 체크박스 + 순서이동/삭제 */}
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200/70">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="text-xs font-extrabold text-gray-700">
+                        링크 {index + 1}
+                      </span>
+                      <label
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer select-none transition-colors ${
+                          isVisible
+                            ? 'bg-purple-50 border-purple-200 text-[#5B21B6] hover:bg-purple-100/70'
+                            : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'
+                        }`}
+                      >
                         <input
-                          type="text"
-                          value={linkItem.url}
-                          onChange={(e) => handleShopLinkChange(index, 'url', e.target.value)}
-                          className="w-full pl-8 pr-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
-                          placeholder="예) https://smartstore.naver.com/내쇼핑몰"
+                          type="checkbox"
+                          checked={isVisible}
+                          onChange={(e) => handleToggleShopLinkVisible(index, e.target.checked)}
+                          className="w-4 h-4 rounded accent-[#5B21B6] cursor-pointer"
                         />
-                      </div>
+                        <span>
+                          {isVisible ? '메인(고객) 화면에 표시' : '화면에서 숨김 (보관중)'}
+                        </span>
+                      </label>
                     </div>
 
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleMoveShopLink(index, 'up')}
                         disabled={index === 0}
-                        className="p-2 mb-0.5 text-gray-500 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-30 disabled:hover:bg-transparent rounded-lg transition-colors shrink-0"
+                        className="p-1.5 text-gray-500 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-30 disabled:hover:bg-transparent rounded-lg transition-colors"
                         title="위로 이동"
                       >
                         <ArrowUp className="w-4 h-4" />
@@ -655,7 +687,7 @@ export default function SettingsPage() {
                         type="button"
                         onClick={() => handleMoveShopLink(index, 'down')}
                         disabled={index === shopLinks.length - 1}
-                        className="p-2 mb-0.5 text-gray-500 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-30 disabled:hover:bg-transparent rounded-lg transition-colors shrink-0"
+                        className="p-1.5 text-gray-500 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-30 disabled:hover:bg-transparent rounded-lg transition-colors"
                         title="아래로 이동"
                       >
                         <ArrowDown className="w-4 h-4" />
@@ -664,28 +696,62 @@ export default function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => handleRemoveShopLink(index)}
-                        className="p-2 mb-0.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors shrink-0"
+                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
                         title="링크 삭제"
                       >
-                        <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
+                    </div>
+                  </div>
+
+                  <div className={`flex flex-col gap-2.5 ${isVisible ? '' : 'opacity-65'}`}>
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 w-full">
+                      <div className="w-full sm:w-[38%] shrink-0">
+                        <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                          링크 제목 (고객이 누를 버튼 이름)
+                        </label>
+                        <input
+                          type="text"
+                          value={linkItem.title}
+                          onChange={(e) => handleShopLinkChange(index, 'title', e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
+                          placeholder="예) 공식 쇼핑몰 바로가기"
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                          연결할 인터넷 주소 (URL)
+                        </label>
+                        <div className="relative">
+                          <Globe className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={linkItem.url}
+                            onChange={(e) => handleShopLinkChange(index, 'url', e.target.value)}
+                            className="w-full pl-8 pr-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
+                            placeholder="예) https://smartstore.naver.com/내쇼핑몰"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        소제목 / 안내 문구 (선택 — 비워두면 제목에 맞춰 자동 문구가 표시됩니다)
+                      </label>
+                      <input
+                        type="text"
+                        value={linkItem.subtitle || ''}
+                        onChange={(e) => handleShopLinkChange(index, 'subtitle', e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
+                        placeholder="예) 세일·특가 소식을 바로 받는 링크! 득템 기회를 얻으려면 접속 후 홈 화면에 꼭 추가하세요."
+                      />
+                    </div>
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-500 mb-1">
-                    소제목 / 안내 문구 (선택 — 비워두면 제목에 맞춰 자동 문구가 표시됩니다)
-                  </label>
-                  <input
-                    type="text"
-                    value={linkItem.subtitle || ''}
-                    onChange={(e) => handleShopLinkChange(index, 'subtitle', e.target.value)}
-                    className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-xs sm:text-sm"
-                    placeholder="예) 세일·특가 소식을 바로 받는 링크! 득템 기회를 얻으려면 접속 후 홈 화면에 꼭 추가하세요."
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
