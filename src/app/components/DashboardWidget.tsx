@@ -58,8 +58,14 @@ export default function DashboardWidget({ setActiveTab }: { setActiveTab: (tab: 
           
           const d = row.data || {};
           
-          const nameKey = Object.keys(d).find(k => k.includes('이름') || k.includes('고객명') || k.includes('예약자'));
-          if (nameKey && d[nameKey]) name = `${d[nameKey]} 님`;
+          const primaryNameKey = Object.keys(d).find(
+            k => !k.startsWith('_') && /이름|성함|고객명|예약자|신청자|주문자/.test(k) && String(d[k] || '').trim() !== ''
+          );
+          const fallbackNameKey = !primaryNameKey
+            ? Object.keys(d).find(k => !k.startsWith('_') && k.includes('입금자') && String(d[k] || '').trim() !== '')
+            : undefined;
+          const nameKey = primaryNameKey || fallbackNameKey;
+          if (nameKey && d[nameKey]) name = `${String(d[nameKey]).trim()} 님`;
 
           if (row.form_id === 'delivery-preset') {
             type = '택배'; tab = 'delivery';

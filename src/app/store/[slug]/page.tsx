@@ -28,6 +28,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { findMatchedCustomForm, sortFormResponseEntries } from '@/lib/formUtils';
 import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 import ShopLinkList from '@/app/components/ShopLinkList';
@@ -65,6 +66,7 @@ export default function StoreHubPage() {
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupResults, setLookupResults] = useState<any[] | null>(null);
+  const [lookupCustomForms, setLookupCustomForms] = useState<any[]>([]);
   const [copiedTracking, setCopiedTracking] = useState<string | null>(null);
 
   const openLookupModal = () => {
@@ -252,14 +254,25 @@ export default function StoreHubPage() {
     }
 
     setLookupLoading(true);
-    const { data, error } = await supabase
-      .from('ssakdaform_responses')
-      .select('*')
-      .eq('store_id', slug)
-      .neq('form_id', 'resume-preset')
-      .order('submitted_at', { ascending: false });
+    const [{ data, error }, { data: storeRow }] = await Promise.all([
+      supabase
+        .from('ssakdaform_responses')
+        .select('*')
+        .eq('store_id', slug)
+        .neq('form_id', 'resume-preset')
+        .order('submitted_at', { ascending: false }),
+      supabase
+        .from('ssakdaform_stores')
+        .select('custom_forms')
+        .eq('store_id', slug)
+        .maybeSingle()
+    ]);
 
     setLookupLoading(false);
+
+    if (Array.isArray(storeRow?.custom_forms)) {
+      setLookupCustomForms(storeRow.custom_forms);
+    }
 
     if (error) {
       alert('조회 중 오류가 발생했습니다: ' + error.message);
@@ -324,7 +337,7 @@ export default function StoreHubPage() {
     setLookupResults(matched);
   };
 
-  const getFormCategoryMeta = (formId: string, data: any) => {
+  const getFormCategoryMeta = (formId: string, data: any, matchedForm?: any) => {
     if (formId === 'delivery-preset') {
       return {
         label: '택배접수',
@@ -347,7 +360,7 @@ export default function StoreHubPage() {
       };
     }
     return {
-      label: data?.formTitle || '간편폼접수',
+      label: data?._formTitle || data?.formTitle || matchedForm?.formTitle || '간편폼접수',
       badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
       defaultPending: '접수대기',
     };
@@ -621,7 +634,8 @@ export default function StoreHubPage() {
                   ) : (
                     lookupResults.map((item) => {
                       const d = item.data || {};
-                      const meta = getFormCategoryMeta(item.form_id, d);
+                      const matchedForm = findMatchedCustomForm(lookupCustomForms, item.form_id);
+                      const meta = getFormCategoryMeta(item.form_id, d, matchedForm);
                       const status = item.status || meta.defaultPending;
                       const isDone =
                         status === '발송완료' ||
@@ -742,16 +756,34 @@ export default function StoreHubPage() {
                               /* 예약 / 상품주문 / 간편폼 상세 요약 및 사장님 전달 메모 + 상품 배송정보 */
                               <div className="space-y-2.5">
                                 <div className="bg-gray-50 rounded-xl p-3 space-y-1.5 text-[13px]">
-                                  {Object.entries(d)
-                                    .filter(([k]) => !k.startsWith('_') && k !== 'formTitle')
-                                    .map(([k, v]) => (
+                                  {sortFormResponseEntries(
+                                    Object.entries(d).filter(([k]) => !k.startsWith('_') && k !== 'formTitle'),
+                                    d,
+                                    matchedForm
+                                  ).map(([k, v]) => {
+                                    const isTotalDeposit = k === '총 입금 금액' || /입금\s*금액|결제\s*금액/.test(k);
+                                    if (isTotalDeposit) {
+                                      return (
+                                        <div
+                                          key={k}
+                                          className="my-1.5 px-3 py-2 rounded-lg bg-purple-100/70 border border-purple-200 flex justify-between items-center gap-3"
+                                        >
+                                          <span className="text-[#4C1D95] font-extrabold shrink-0">{k}</span>
+                                          <span className="text-[#5B21B6] font-black text-[13.5px] text-right break-all">
+                                            {String(v || '-')}
+                                          </span>
+                                        </div>
+                                      );
+                                    }
+                                    return (
                                       <div key={k} className="flex justify-between gap-3">
-                                        <span className="text-gray-500 font-semibold shrink-0">{k}</span>
-                                        <span className="text-gray-900 font-bold text-right break-all">
+                                        <span className="text-gray-700 font-bold shrink-0">{k}</span>
+                                        <span className="text-gray-900 font-extrabold text-right break-all">
                                           {/주소/.test(k) ? maskAddress(String(v || '')) : String(v || '-')}
                                         </span>
                                       </div>
-                                    ))}
+                                    );
+                                  })}
                                 </div>
 
                                 {/* 상품주문건에 택배사/배송방식이 등록된 경우 */}

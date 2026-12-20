@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Package, ShoppingCart, X, Printer, CheckCircle, MessageSquare } from 'lucide-react';
+import { Package, ShoppingCart, X, Printer, CheckCircle, MessageSquare, User, Calendar, StickyNote } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { getEffectiveAdminStoreId } from '@/lib/storeSession';
+import { getEffectiveAdminStoreId, getLoggedInStore } from '@/lib/storeSession';
+import { findMatchedCustomForm, sortFormResponseEntries, parseNumericPrice } from '@/lib/formUtils';
 
 export default function CustomList({ searchQuery = '' }: { searchQuery?: string }) {
   const [responses, setResponses] = useState<any[]>([]);
   const [customForms, setCustomForms] = useState<any[]>([]);
+  const [storeDisplayName, setStoreDisplayName] = useState<string>('');
   const [selectedFormFilter, setSelectedFormFilter] = useState<string>('ALL');
   const [selectedResponse, setSelectedResponse] = useState<any>(null);
   const [noticeInputs, setNoticeInputs] = useState<Record<string, string>>({});
@@ -63,7 +65,23 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
   }, []);
 
   const loadData = async () => {
-    const storeId = getEffectiveAdminStoreId();
+    let storeId = getEffectiveAdminStoreId();
+    let shouldOpenLatest = false;
+
+    if (typeof window !== 'undefined') {
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (isLocalhost) {
+        const params = new URLSearchParams(window.location.search);
+        const previewStore = params.get('previewStore');
+        if (previewStore && previewStore.trim()) {
+          storeId = previewStore.trim();
+        }
+        if (params.get('openLatest') === '1') {
+          shouldOpenLatest = true;
+        }
+      }
+    }
 
     const [{ data, error }, { data: storeRow }] = await Promise.all([
       supabase
@@ -74,10 +92,17 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
         .order('submitted_at', { ascending: false }),
       supabase
         .from('ssakdaform_stores')
-        .select('custom_forms')
+        .select('store_name, custom_forms')
         .eq('store_id', storeId)
         .maybeSingle()
     ]);
+
+    const sessionStore = getLoggedInStore();
+    if (storeRow?.store_name) {
+      setStoreDisplayName(String(storeRow.store_name));
+    } else if (sessionStore?.store_name) {
+      setStoreDisplayName(String(sessionStore.store_name));
+    }
 
     if (storeRow && Array.isArray(storeRow.custom_forms)) {
       setCustomForms(storeRow.custom_forms);
@@ -105,6 +130,9 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
         initialNotices[item.id] = item.data?._customerNotice || '';
       });
       setNoticeInputs(initialNotices);
+      if (shouldOpenLatest && data.length > 0) {
+        setSelectedResponse(data[0]);
+      }
     }
   };
 
@@ -177,12 +205,462 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
     loadData();
   };
 
+  const escapeHtml = (raw: any): string =>
+    String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const parseDepositDisplay = (rawVal: any): { mainAmount: string; subInfo: string } => {
+    const str = String(rawVal || '').trim();
+    const match = str.match(/^([^(]+?)\s*\((.+)\)$/);
+    if (match) {
+      return { mainAmount: match[1].trim(), subInfo: match[2].trim() };
+    }
+    return { mainAmount: str || '-', subInfo: '' };
+  };
+
+  const isZeroQtyValue = (rawVal: any): boolean => {
+    const str = String(rawVal || '').trim();
+    return /^0\s*(팩|개|병|박스|세트|인분|잔|봉|통)?$/.test(str);
+  };
+
+  const partitionOrderSections = (res: any) => {
+    const rawData = res?.data || {};
+    const matchedForm = findMatchedCustomForm(customForms, res?.form_id);
+    const pricedLabels = new Set<string>(
+      (matchedForm?.fields || [])
+        .filter((f: any) => parseNumericPrice(f?.unitPrice) > 0)
+        .map((f: any) => String(f?.label || '').trim())
+        .filter(Boolean)
+    );
+
+    const rawEntries = Object.entries(rawData).filter(
+      ([k]) => !k.startsWith('_') && k !== 'formTitle'
+    );
+    const sortedEntries = sortFormResponseEntries(rawEntries, rawData, matchedForm);
+
+    const customerEntries: [string, any][] = [];
+    const orderItemEntries: [string, any][] = [];
+    const detailEntries: [string, any][] = [];
+    const memoEntries: [string, any][] = [];
+    let totalDepositEntry: [string, any] | null = null;
+
+    for (const [key, value] of sortedEntries) {
+      const k = key.trim();
+      if (k === '총 입금 금액' || /총\s*입금|결제\s*금액|총\s*합계/.test(k)) {
+        totalDepositEntry = [key, value];
+      } else if (/기타\s*요청|요청\s*사항|기타\s*사항|남기실|추가\s*메모|^메모$|^비고$|문의\s*사항/.test(k)) {
+        memoEntries.push([key, value]);
+      } else if (/이름|성함|고객명|예약자|신청자|주문자|연락처|전화번호|휴대폰|핸드폰|입금자|주소|배송지/.test(k)) {
+        customerEntries.push([key, value]);
+      } else if (pricedLabels.has(k) || /수량|상품|품목|메뉴|주문\s*내역/.test(k)) {
+        orderItemEntries.push([key, value]);
+      } else {
+        detailEntries.push([key, value]);
+      }
+    }
+
+    return {
+      formTitle: getResponseFormTitle(res),
+      customerEntries,
+      orderItemEntries,
+      totalDepositEntry,
+      detailEntries,
+      memoEntries,
+      customerNotice: String(rawData?._customerNotice || '').trim()
+    };
+  };
+
   const openDetails = (res: any) => {
     setSelectedResponse(res);
   };
 
   const handlePrint = () => {
-    window.print();
+    if (!selectedResponse) {
+      window.print();
+      return;
+    }
+
+    const sections = partitionOrderSections(selectedResponse);
+    const statusText = selectedResponse.status || '접수대기';
+    const submittedStr = new Date(selectedResponse.submitted_at).toLocaleString('ko-KR');
+    const depositParsed = sections.totalDepositEntry
+      ? parseDepositDisplay(sections.totalDepositEntry[1])
+      : null;
+
+    const printWin = window.open('', '_blank', 'width=860,height=1020');
+    if (!printWin) {
+      window.print();
+      return;
+    }
+
+    const statusBadgeStyle =
+      statusText === '취소됨'
+        ? 'background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;'
+        : statusText === '확인완료' || statusText === '완료'
+          ? 'background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;'
+          : 'background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;';
+
+    const customerHtml = sections.customerEntries.length
+      ? `<div class="section">
+          <div class="section-head"><span class="dot dot-indigo"></span>고객 및 입금자 정보</div>
+          <div class="grid-3">
+            ${sections.customerEntries
+              .map(([k, v]) => {
+                const isWide = /주소|배송지/.test(k) || String(v || '').length > 26;
+                return `<div class="cell ${isWide ? 'span-all' : ''}">
+                  <div class="label">${escapeHtml(k)}</div>
+                  <div class="val val-strong">${escapeHtml(v || '-')}</div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </div>`
+      : '';
+
+    const hasOrderBlock = sections.orderItemEntries.length > 0 || Boolean(sections.totalDepositEntry);
+    const orderHtml = hasOrderBlock
+      ? `<div class="section section-order">
+          <div class="section-head"><span class="dot dot-purple"></span>주문 내역 및 결제 금액</div>
+          ${
+            sections.orderItemEntries.length > 0
+              ? `<table class="order-table">
+                  <thead>
+                    <tr>
+                      <th>주문 항목</th>
+                      <th style="text-align:right;">수량 · 금액</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${sections.orderItemEntries
+                      .map(([k, v]) => {
+                        const zero = isZeroQtyValue(v);
+                        const cleanName = k.replace(/\s*수량\s*$/, '').trim() || k;
+                        return `<tr class="${zero ? 'row-zero' : 'row-active'}">
+                          <td class="item-name">${escapeHtml(cleanName)}</td>
+                          <td class="item-qty">${escapeHtml(v || '-')}</td>
+                        </tr>`;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>`
+              : ''
+          }
+          ${
+            depositParsed && sections.totalDepositEntry
+              ? `<div class="total-bar">
+                  <div>
+                    <div class="total-title">${escapeHtml(sections.totalDepositEntry[0])}</div>
+                    ${depositParsed.subInfo ? `<div class="total-sub">${escapeHtml(depositParsed.subInfo)}</div>` : ''}
+                  </div>
+                  <div class="total-amount">${escapeHtml(depositParsed.mainAmount)}</div>
+                </div>`
+              : ''
+          }
+        </div>`
+      : '';
+
+    const detailHtml = sections.detailEntries.length
+      ? `<div class="section">
+          <div class="section-head"><span class="dot dot-teal"></span>일정 및 신청 상세</div>
+          <div class="grid-2">
+            ${sections.detailEntries
+              .map(([k, v]) => {
+                const isWide = String(v || '').length > 28;
+                const isDateOrTime = /날짜|시간|픽업|예약/.test(k);
+                return `<div class="cell ${isWide ? 'span-2' : ''}">
+                  <div class="label">${escapeHtml(k)}</div>
+                  <div class="val ${isDateOrTime ? 'val-accent' : ''}">${escapeHtml(v || '-')}</div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </div>`
+      : '';
+
+    const memoHtml =
+      sections.memoEntries.length > 0 || sections.customerNotice
+        ? `<div class="section section-memo">
+            <div class="section-head"><span class="dot dot-amber"></span>기타 요청사항 및 전달 메모</div>
+            ${sections.memoEntries
+              .map(
+                ([k, v]) => `<div class="memo-box">
+                  <div class="label">${escapeHtml(k)}</div>
+                  <div class="memo-text">${escapeHtml(v || '-')}</div>
+                </div>`
+              )
+              .join('')}
+            ${
+              sections.customerNotice
+                ? `<div class="notice-box">
+                    <div class="label" style="color:#4C1D95;">매장 전달 안내메모</div>
+                    <div class="memo-text">${escapeHtml(sections.customerNotice)}</div>
+                  </div>`
+                : ''
+            }
+          </div>`
+        : '';
+
+    printWin.document.write(`<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(sections.formTitle)} - 주문·접수 내역서</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      color: #111827;
+      background: #FFFFFF;
+      padding: 4mm;
+    }
+    .sheet {
+      border: 2px solid #312E81;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(135deg, #3B0764 0%, #4C1D95 55%, #312E81 100%);
+      color: #FFFFFF;
+      padding: 18px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .store-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: #DDD6FE;
+      letter-spacing: -0.01em;
+      margin-bottom: 4px;
+    }
+    .doc-title {
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+    }
+    .meta-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .status-pill {
+      display: inline-block;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      ${statusBadgeStyle}
+    }
+    .submitted-at {
+      font-size: 11.5px;
+      color: #E0E7FF;
+      margin-top: 6px;
+      font-weight: 600;
+    }
+    .check-strip {
+      background: #F8FAFC;
+      border-bottom: 1.5px solid #E2E8F0;
+      padding: 10px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #334155;
+    }
+    .check-items {
+      display: flex;
+      gap: 22px;
+    }
+    .chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .box {
+      width: 14px;
+      height: 14px;
+      border: 1.8px solid #475569;
+      border-radius: 3px;
+      display: inline-block;
+      background: #FFFFFF;
+    }
+    .body {
+      padding: 18px 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .section {
+      border: 1.5px solid #E5E7EB;
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: #FFFFFF;
+    }
+    .section-order {
+      border-color: #C4B5FD;
+      background: #FDFCFE;
+    }
+    .section-memo {
+      border-color: #FDE68A;
+      background: #FFFDF7;
+    }
+    .section-head {
+      font-size: 13px;
+      font-weight: 900;
+      color: #1F2937;
+      padding-bottom: 9px;
+      margin-bottom: 11px;
+      border-bottom: 1px solid #E5E7EB;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+    .dot-indigo { background: #4F46E5; }
+    .dot-purple { background: #7C3AED; }
+    .dot-teal { background: #0D9488; }
+    .dot-amber { background: #D97706; }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 18px;
+    }
+    .span-all { grid-column: 1 / -1; }
+    .span-2 { grid-column: 1 / -1; }
+    .label {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #374151;
+      margin-bottom: 3px;
+    }
+    .val {
+      font-size: 14px;
+      font-weight: 700;
+      color: #111827;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .val-strong {
+      font-size: 15.5px;
+      font-weight: 900;
+    }
+    .val-accent {
+      font-size: 15.5px;
+      font-weight: 900;
+      color: #3B0764;
+    }
+    .order-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+    }
+    .order-table th {
+      font-size: 11px;
+      font-weight: 800;
+      color: #6B7280;
+      text-align: left;
+      padding: 6px 10px;
+      background: #F5F3FF;
+      border-radius: 6px;
+    }
+    .order-table td {
+      padding: 9px 10px;
+      border-bottom: 1px dashed #E5E7EB;
+      font-size: 14px;
+    }
+    .row-active .item-name { font-weight: 800; color: #111827; }
+    .row-active .item-qty { text-align: right; font-weight: 900; color: #4C1D95; font-size: 15px; }
+    .row-zero .item-name { font-weight: 600; color: #9CA3AF; }
+    .row-zero .item-qty { text-align: right; font-weight: 600; color: #9CA3AF; }
+    .total-bar {
+      margin-top: 6px;
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #F5F3FF 0%, #FEF3C7 100%);
+      border: 1.5px solid #C4B5FD;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .total-title { font-size: 13.5px; font-weight: 900; color: #3B0764; }
+    .total-sub { font-size: 11.5px; font-weight: 700; color: #6D28D9; margin-top: 2px; }
+    .total-amount { font-size: 22px; font-weight: 900; color: #5B21B6; letter-spacing: -0.02em; }
+    .memo-box { padding: 4px 0; }
+    .notice-box {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #FCD34D;
+    }
+    .memo-text {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #1F2937;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+    .hand-note {
+      border: 1px dashed #CBD5E1;
+      border-radius: 10px;
+      padding: 10px 14px;
+      height: 54px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94A3B8;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        ${storeDisplayName ? `<div class="store-tag">${escapeHtml(storeDisplayName)}</div>` : ''}
+        <div class="doc-title">${escapeHtml(sections.formTitle)}</div>
+      </div>
+      <div class="meta-right">
+        <span class="status-pill">${escapeHtml(statusText)}</span>
+        <div class="submitted-at">접수일시: ${escapeHtml(submittedStr)}</div>
+      </div>
+    </div>
+    <div class="check-strip">
+      <span>매장 확인 체크</span>
+      <div class="check-items">
+        <span class="chk"><span class="box"></span>입금 확인</span>
+        <span class="chk"><span class="box"></span>상품 준비·포장</span>
+        <span class="chk"><span class="box"></span>픽업 / 전달 완료</span>
+      </div>
+    </div>
+    <div class="body">
+      ${customerHtml}
+      ${orderHtml}
+      ${detailHtml}
+      ${memoHtml}
+      <div class="hand-note">매장 확인 메모 :</div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 180);
+    };
+  </script>
+</body>
+</html>`);
+    printWin.document.close();
   };
 
   return (
@@ -253,8 +731,16 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
                   let customerPhone = '-';
                   const dataEntries = Object.entries(res.data || {}).filter(([k]) => !k.startsWith('_'));
                   for (const [k, v] of dataEntries) {
-                    if (k.includes('이름') || k.includes('성함')) customerName = String(v);
-                    if (k.includes('연락처') || k.includes('전화번호') || k.includes('휴대폰')) customerPhone = String(v);
+                    if (customerName === '-' && /이름|성함|고객명|예약자|신청자|주문자/.test(k) && String(v || '').trim()) {
+                      customerName = String(v).trim();
+                    }
+                    if (customerPhone === '-' && /연락처|전화번호|휴대폰|핸드폰/.test(k) && String(v || '').trim()) {
+                      customerPhone = String(v).trim();
+                    }
+                  }
+                  if (customerName === '-') {
+                    const depositorEntry = dataEntries.find(([k, v]) => k.includes('입금자') && String(v || '').trim());
+                    if (depositorEntry) customerName = String(depositorEntry[1]).trim();
                   }
                   if (customerName === '-' && dataEntries.length > 0) {
                     if (dataEntries[0][0] !== 'formTitle') customerName = String(dataEntries[0][1]);
@@ -419,98 +905,260 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
       )}
       </div>
 
-      {/* 모달 */}
-      {selectedResponse && (
-        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 print-modal-root">
-          <div className="bg-white rounded-[20px] w-full max-w-2xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden ring-1 ring-black/5 print-modal-card">
-            <div className="px-5 py-3.5 flex items-center justify-between bg-gradient-to-r from-indigo-700 to-indigo-900 text-white shadow-sm print:bg-none print:text-gray-900 print:border-b-2 print:border-gray-900 print:px-0 print:py-2">
-              <h2 className="text-lg font-bold tracking-tight flex items-center gap-2">
-                <ShoppingCart className="w-5 h-5 text-indigo-200 print:text-indigo-700" />
-                접수 상세 정보
-              </h2>
-              <button 
-                onClick={() => setSelectedResponse(null)}
-                className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded-full transition-colors no-print"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            
-            <div className="p-4 sm:p-5 overflow-y-auto print-area bg-gray-50 flex-1 min-h-0 space-y-3 print:bg-white print:p-0 print:pt-3">
-              <div className="bg-white rounded-xl px-4 py-3 border border-gray-200/80 shadow-sm flex justify-between items-center print:shadow-none print:border-gray-300">
-                <div>
-                  <p className="text-[11px] font-medium text-gray-500">접수 일시</p>
-                  <p className="text-[13px] font-bold text-gray-900">{new Date(selectedResponse.submitted_at).toLocaleString('ko-KR')}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] font-medium text-gray-500 mb-0.5">접수 상태</p>
-                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100">
-                    {selectedResponse.status === '확인완료' || selectedResponse.status === '완료' ? <CheckCircle className="w-3.5 h-3.5" /> : null}
-                    {selectedResponse.status || '접수대기'}
+      {/* 주문서 스타일 상세 모달 */}
+      {selectedResponse && (() => {
+        const sections = partitionOrderSections(selectedResponse);
+        const statusText = selectedResponse.status || '접수대기';
+        const isDoneStatus = statusText === '확인완료' || statusText === '완료';
+        const isCancelledStatus = statusText === '취소됨';
+        const hasOrderBlock = sections.orderItemEntries.length > 0 || Boolean(sections.totalDepositEntry);
+        const depositParsed = sections.totalDepositEntry
+          ? parseDepositDisplay(sections.totalDepositEntry[1])
+          : null;
+
+        return (
+          <div className="fixed inset-0 bg-gray-900/45 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 print-modal-root">
+            <div className="bg-white rounded-[22px] w-full max-w-2xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden ring-1 ring-black/5 print-modal-card">
+              {/* 상단 주문서 헤더 */}
+              <div className="px-5 py-4 flex items-center justify-between bg-gradient-to-r from-[#3B0764] via-[#4C1D95] to-[#312E81] text-white shadow-sm">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 text-[11px] font-extrabold text-purple-100">
+                      주문 · 접수 상세서
+                    </span>
+                    {storeDisplayName && (
+                      <span className="text-[11.5px] font-semibold text-purple-200 truncate">
+                        {storeDisplayName}
+                      </span>
+                    )}
                   </div>
+                  <h2 className="text-[17px] sm:text-[18.5px] font-black tracking-tight truncate">
+                    {sections.formTitle}
+                  </h2>
                 </div>
+                <button
+                  onClick={() => setSelectedResponse(null)}
+                  className="p-1.5 text-white/75 hover:text-white hover:bg-white/10 rounded-full transition-colors no-print shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <div className="space-y-3">
-                {(() => {
-                  const dataEntries = Object.entries(selectedResponse.data || { '안내': '내용이 없습니다.' }).filter(([k]) => !k.startsWith('_'));
-                  const customerEntries = dataEntries.filter(([k]) => k.includes('고객') || k.includes('이름') || k.includes('성함') || k.includes('연락처') || k.includes('전화번호') || k.includes('휴대폰') || k.includes('주소'));
-                  const otherEntries = dataEntries.filter(([k]) => !customerEntries.some(e => e[0] === k));
+              {/* 본문 영역 */}
+              <div className="p-4 sm:p-5 overflow-y-auto print-area bg-[#F6F7FB] flex-1 min-h-0 space-y-3.5">
+                {/* 접수 일시 & 상태 요약 바 */}
+                <div className="bg-white rounded-2xl px-4 py-3 border border-gray-200/90 shadow-xs flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <p className="text-[11.5px] font-extrabold text-gray-600 mb-0.5">접수 일시</p>
+                    <p className="text-[13.5px] font-extrabold text-gray-900">
+                      {new Date(selectedResponse.submitted_at).toLocaleString('ko-KR')}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11.5px] font-extrabold text-gray-600 mb-0.5">접수 상태</p>
+                    <span
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold border ${
+                        isCancelledStatus
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : isDoneStatus
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {isDoneStatus && <CheckCircle className="w-3.5 h-3.5" />}
+                      {statusText}
+                    </span>
+                  </div>
+                </div>
 
-                  const renderSection = (title: string, entries: any[], isHighlightStyle: boolean) => {
-                    if (entries.length === 0) return null;
-                    return (
-                      <div className={`bg-white rounded-xl p-4 shadow-sm print:shadow-none ${isHighlightStyle ? "border border-indigo-200" : "border border-gray-200/80 print:border-gray-300"}`}>
-                        <h3 className={`text-[13px] font-extrabold mb-3 pb-2 border-b ${isHighlightStyle ? 'text-indigo-900 border-indigo-200' : 'text-gray-900 border-gray-200'} flex items-center gap-2`}>
-                           {title}
-                        </h3>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-3 gap-x-4">
-                          {entries.map(([key, value]: any) => {
-                            const isFullWidth = /주소|요청사항|상세|메모|내용|상품명/.test(key) || (value && String(value).length > 22);
-                            const isHighlightText = /이름|연락처|전화번호|고객|날짜|상품|입금자/.test(key);
+                {/* 1. 고객 및 입금자 정보 */}
+                {sections.customerEntries.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-indigo-200/90 shadow-xs overflow-hidden">
+                    <div className="px-4 py-2.5 bg-indigo-50/70 border-b border-indigo-100 flex items-center gap-2">
+                      <User className="w-4 h-4 text-indigo-600" />
+                      <h3 className="text-[13px] font-extrabold text-indigo-950">고객 및 입금자 정보</h3>
+                    </div>
+                    <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-y-3.5 gap-x-4">
+                      {sections.customerEntries.map(([key, value]) => {
+                        const isWide = /주소|배송지/.test(key) || String(value || '').length > 26;
+                        const isPhone = /연락처|전화번호|휴대폰|핸드폰/.test(key);
+                        const isDepositor = /입금자/.test(key);
+                        return (
+                          <div key={key} className={isWide ? 'col-span-2 sm:col-span-3' : ''}>
+                            <p className="text-[12px] font-extrabold text-gray-700 mb-0.5">{key}</p>
+                            <p
+                              className={`text-[15px] font-black tracking-tight leading-snug whitespace-pre-wrap ${
+                                isPhone
+                                  ? 'text-indigo-700'
+                                  : isDepositor
+                                    ? 'text-[#5B21B6]'
+                                    : 'text-gray-900'
+                              }`}
+                            >
+                              {String(value || '-')}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
+                {/* 2. 주문 내역 및 결제 금액 (상품·수량·입금금액이 있을 때 주문서 형태로 강조) */}
+                {hasOrderBlock && (
+                  <div className="bg-white rounded-2xl border-2 border-purple-200 shadow-xs overflow-hidden">
+                    <div className="px-4 py-2.5 bg-gradient-to-r from-purple-50 via-fuchsia-50/60 to-amber-50/50 border-b border-purple-100 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <ShoppingCart className="w-4 h-4 text-[#6D28D9]" />
+                        <h3 className="text-[13px] font-extrabold text-[#3B0764]">주문 내역 및 결제 금액</h3>
+                      </div>
+                      {sections.orderItemEntries.length > 0 && (
+                        <span className="text-[11px] font-bold text-[#6D28D9]">
+                          품목 {sections.orderItemEntries.filter(([, v]) => !isZeroQtyValue(v)).length}종 선택
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-4 space-y-3">
+                      {sections.orderItemEntries.length > 0 && (
+                        <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+                          {sections.orderItemEntries.map(([key, value]) => {
+                            const zero = isZeroQtyValue(value);
+                            const cleanItemName = key.replace(/\s*수량\s*$/, '').trim() || key;
                             return (
-                              <div key={key} className={isFullWidth ? "col-span-2 sm:col-span-3" : ""}>
-                                <p className="text-[11.5px] font-semibold text-gray-500 mb-0.5">{key}</p>
-                                <p className={`text-gray-900 ${isHighlightText ? 'text-[14.5px] font-extrabold tracking-tight' : 'text-[13.5px] font-medium'} leading-snug whitespace-pre-wrap`}>
-                                  {value || '-'}
-                                </p>
+                              <div
+                                key={key}
+                                className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                                  zero ? 'bg-gray-50/60' : 'bg-white'
+                                }`}
+                              >
+                                <span
+                                  className={`text-[13.5px] ${
+                                    zero ? 'font-semibold text-gray-400' : 'font-extrabold text-gray-900'
+                                  }`}
+                                >
+                                  {cleanItemName}
+                                </span>
+                                <span
+                                  className={
+                                    zero
+                                      ? 'text-[13px] font-semibold text-gray-400'
+                                      : 'px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-[#4C1D95] text-[13.5px] font-black'
+                                  }
+                                >
+                                  {String(value || '-')}
+                                </span>
                               </div>
                             );
                           })}
                         </div>
-                      </div>
-                    );
-                  };
+                      )}
 
-                  return (
-                    <div className="space-y-3">
-                      {renderSection("고객 정보", customerEntries, true)}
-                      {renderSection("상세 입력 내용", otherEntries, false)}
+                      {depositParsed && sections.totalDepositEntry && (
+                        <div className="rounded-xl p-3.5 sm:px-4 sm:py-3.5 bg-gradient-to-r from-[#F5F3FF] via-[#FAF5FF] to-[#FEF3C7]/75 border-2 border-[#C4B5FD] flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[13px] font-black text-[#3B0764]">
+                              {sections.totalDepositEntry[0]}
+                            </p>
+                            {depositParsed.subInfo && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-white/90 border border-purple-200 text-[11px] font-extrabold text-[#6D28D9]">
+                                {depositParsed.subInfo}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[21px] sm:text-[23px] font-black tracking-tight text-[#5B21B6]">
+                              {depositParsed.mainAmount}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  );
-                })()}
+                  </div>
+                )}
+
+                {/* 3. 픽업 · 일정 및 신청 상세 */}
+                {sections.detailEntries.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-teal-200/80 shadow-xs overflow-hidden">
+                    <div className="px-4 py-2.5 bg-teal-50/60 border-b border-teal-100 flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-teal-700" />
+                      <h3 className="text-[13px] font-extrabold text-teal-950">일정 및 상세 신청 내역</h3>
+                    </div>
+                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-y-3.5 gap-x-5">
+                      {sections.detailEntries.map(([key, value]) => {
+                        const isWide = String(value || '').length > 26;
+                        const isSchedule = /날짜|시간|픽업|예약/.test(key);
+                        return (
+                          <div key={key} className={isWide ? 'sm:col-span-2' : ''}>
+                            <p className="text-[12px] font-extrabold text-gray-700 mb-0.5">{key}</p>
+                            <p
+                              className={
+                                isSchedule
+                                  ? 'text-[15px] font-black text-teal-900 tracking-tight'
+                                  : 'text-[14px] font-bold text-gray-900 whitespace-pre-wrap'
+                              }
+                            >
+                              {String(value || '-')}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. 기타 요청사항 (항상 가장 맨 아래에 배치) */}
+                {(sections.memoEntries.length > 0 || sections.customerNotice) && (
+                  <div className="bg-amber-50/45 rounded-2xl border border-amber-200/90 shadow-xs overflow-hidden">
+                    <div className="px-4 py-2.5 bg-amber-100/55 border-b border-amber-200/70 flex items-center gap-2">
+                      <StickyNote className="w-4 h-4 text-amber-700" />
+                      <h3 className="text-[13px] font-extrabold text-amber-950">기타 요청사항 및 메모</h3>
+                    </div>
+                    <div className="p-4 space-y-3">
+                      {sections.memoEntries.map(([key, value]) => (
+                        <div key={key}>
+                          <p className="text-[12px] font-extrabold text-amber-900 mb-0.5">{key}</p>
+                          <p className="text-[14px] font-bold text-gray-900 whitespace-pre-wrap leading-relaxed">
+                            {String(value || '-')}
+                          </p>
+                        </div>
+                      ))}
+                      {sections.customerNotice && (
+                        <div className="pt-2.5 border-t border-amber-200/70">
+                          <p className="text-[11.5px] font-extrabold text-[#5B21B6] mb-0.5 flex items-center gap-1">
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            사장님 전달 안내메모
+                          </p>
+                          <p className="text-[13.5px] font-bold text-gray-900 whitespace-pre-wrap leading-relaxed">
+                            {sections.customerNotice}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 하단 버튼 */}
+              <div className="px-5 py-3.5 border-t border-gray-100 bg-white flex justify-end gap-2.5 rounded-b-[22px] no-print">
+                <button
+                  onClick={() => setSelectedResponse(null)}
+                  className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100 transition-colors"
+                >
+                  닫기
+                </button>
+                <button
+                  onClick={handlePrint}
+                  className="flex items-center justify-center gap-2 px-6 py-2.5 bg-[#3B0764] hover:bg-[#4C1D95] text-white rounded-xl active:scale-95 transition-all text-sm font-extrabold shadow-md"
+                >
+                  <Printer className="w-4 h-4" />
+                  주문서 출력 / PDF 저장
+                </button>
               </div>
             </div>
-
-            <div className="px-5 py-3.5 border-t border-gray-100 bg-white flex justify-end gap-2.5 rounded-b-[20px] no-print">
-              <button 
-                onClick={() => setSelectedResponse(null)}
-                className="px-5 py-2 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100 transition-colors"
-              >
-                닫기
-              </button>
-              <button 
-                onClick={handlePrint}
-                className="flex items-center justify-center gap-2 px-6 py-2 bg-gray-900 text-white rounded-xl hover:bg-gray-800 active:scale-95 transition-all text-sm font-bold shadow-md"
-              >
-                <Printer className="w-4 h-4" />
-                출력 / PDF 저장
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -9,7 +9,8 @@ import {
   getSmartPlaceholder,
   parseNumericPrice,
   getEffectiveUnitLabel,
-  calculatePricedFieldsSummary
+  calculatePricedFieldsSummary,
+  buildCanonicalFieldOrder
 } from '@/lib/formUtils';
 import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
@@ -527,7 +528,7 @@ export default function CustomerFormPage({
     e.preventDefault();
     
     const formData = new FormData(e.currentTarget as HTMLFormElement);
-    const dataObj: Record<string, string> = {};
+    const dataObj: Record<string, any> = {};
     
     formData.forEach((value, key) => {
       // 주소 필드의 경우 "라벨명"과 "라벨명 - 상세주소"를 합쳐서 하나로 만듦
@@ -600,6 +601,21 @@ export default function CustomerFormPage({
           : `계좌이체 (입금자: ${deliveryDepositor.trim()})`;
       if (deliveryPaymentType === 'bank_transfer') {
         dataObj['주문 상품 - 입금자명'] = deliveryDepositor.trim();
+      }
+    }
+
+    if (
+      id !== 'delivery-preset' &&
+      id !== 'reservation-preset' &&
+      id !== 'order-preset' &&
+      id !== 'resume-preset'
+    ) {
+      const canonicalOrder = buildCanonicalFieldOrder(data?.fields || []);
+      if (canonicalOrder.length > 0) {
+        dataObj._fieldOrder = canonicalOrder;
+      }
+      if (data?.formTitle) {
+        dataObj._formTitle = String(data.formTitle).trim();
       }
     }
 

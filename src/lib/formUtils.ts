@@ -82,3 +82,101 @@ export function calculatePricedFieldsSummary(
     pickedLines
   };
 }
+
+export function findMatchedCustomForm(customForms: any[] | undefined | null, formId?: string | null) {
+  if (!Array.isArray(customForms) || !formId) return null;
+  const fid = String(formId);
+  return (
+    customForms.find(
+      (f: any) =>
+        String(f?.id) === fid ||
+        String(f?.shortCode) === fid ||
+        String(f?.formTitle) === fid
+    ) || null
+  );
+}
+
+function isTrailingMemoField(key: string): boolean {
+  return /기타\s*요청|요청\s*사항|기타\s*사항|남기실|추가\s*메모|^메모$|^비고$|문의\s*사항/.test(key.trim());
+}
+
+function getFallbackFieldRank(key: string): number {
+  const k = key.trim();
+  if (isTrailingMemoField(k)) return 9000;
+  if (/이름|성함|고객명|예약자|신청자|주문자/.test(k)) return 100;
+  if (/연락처|전화번호|휴대폰|핸드폰/.test(k)) return 200;
+  if (/입금자/.test(k)) return 300;
+  if (/수량|상품|품목|메뉴/.test(k)) return 400;
+  if (k === '총 입금 금액' || /입금\s*금액|결제\s*금액|합계/.test(k)) return 500;
+  if (/날짜|일자|픽업일|예약일/.test(k)) return 600;
+  if (/시간/.test(k)) return 700;
+  if (/주소|배송지/.test(k)) return 800;
+  return 1000;
+}
+
+export function buildCanonicalFieldOrder(fields: any[] | undefined | null): string[] {
+  if (!Array.isArray(fields) || fields.length === 0) return [];
+  const labels: string[] = [];
+  let lastPricedOrQtyIdx = -1;
+
+  fields.forEach((f: any) => {
+    const label = String(f?.label || '').trim();
+    if (!label) return;
+    labels.push(label);
+    if (parseNumericPrice(f?.unitPrice) > 0 || /수량/.test(label)) {
+      lastPricedOrQtyIdx = labels.length - 1;
+    }
+  });
+
+  if (!labels.includes('총 입금 금액')) {
+    if (lastPricedOrQtyIdx >= 0) {
+      labels.splice(lastPricedOrQtyIdx + 1, 0, '총 입금 금액');
+    } else {
+      labels.push('총 입금 금액');
+    }
+  }
+
+  return labels;
+}
+
+export function sortFormResponseEntries<T = any>(
+  entries: [string, T][],
+  data?: Record<string, any> | null,
+  matchedForm?: any | null
+): [string, T][] {
+  const savedOrder: string[] = Array.isArray(data?._fieldOrder)
+    ? data!._fieldOrder.map((x: any) => String(x))
+    : buildCanonicalFieldOrder(matchedForm?.fields);
+
+  const orderMap = new Map<string, number>();
+  savedOrder.forEach((label, idx) => {
+    if (!orderMap.has(label)) {
+      orderMap.set(label, idx);
+    }
+  });
+
+  if (!orderMap.has('총 입금 금액') && savedOrder.length > 0) {
+    let lastQtyRank = -1;
+    savedOrder.forEach((label, idx) => {
+      if (/수량/.test(label)) lastQtyRank = idx;
+    });
+    if (lastQtyRank >= 0) {
+      orderMap.set('총 입금 금액', lastQtyRank + 0.5);
+    }
+  }
+
+  return [...entries].sort(([keyA], [keyB]) => {
+    const memoA = isTrailingMemoField(keyA);
+    const memoB = isTrailingMemoField(keyB);
+    if (memoA !== memoB) return memoA ? 1 : -1;
+
+    const hasA = orderMap.has(keyA);
+    const hasB = orderMap.has(keyB);
+    if (hasA && hasB) {
+      return (orderMap.get(keyA) as number) - (orderMap.get(keyB) as number);
+    }
+    if (hasA && !hasB) return -1;
+    if (!hasA && hasB) return 1;
+    return getFallbackFieldRank(keyA) - getFallbackFieldRank(keyB);
+  });
+}
