@@ -773,16 +773,15 @@ export default function CustomerFormPage({
             />
           )}
 
-          {/* 🛍️ 매장 공식 쇼핑몰 / 외부 링크 바로가기 영역 */}
+          {/* 🛍️ 택배접수 화면에서도 상단 뱃지·행사 배너를 동일하게 깔끔히 표시 */}
           {!isResumeForm && !isMainStoreForm && id === 'delivery-preset' && (
-            <div className="grid grid-cols-2 gap-2 mb-3">
-              <ShopLinkList
-                links={storeInfo?.shopLinks}
-                storeId={targetStoreId}
-                hideDefaultDelivery={true}
-                asBadges
-              />
-            </div>
+            <StoreBadgeRow
+              storeId={targetStoreId}
+              storeName={storeInfo?.name || data?.storeName || '우리 매장'}
+              shopLinks={storeInfo?.shopLinks}
+              showDelivery={false}
+              className="mb-3"
+            />
           )}
 
           {/* 📦 기본 제공 [간편 택배 접수] & [직원채용 이력서] 바로가기 버튼 (설정에서 표시/숨김 선택 가능) */}
