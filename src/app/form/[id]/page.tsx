@@ -5,7 +5,12 @@ import { useParams } from 'next/navigation';
 import DaumPostcode from 'react-daum-postcode';
 import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, Camera, Paperclip, X, FileCheck, ShoppingBag, ExternalLink, Plus, Trash2, UserCheck, ChevronRight, Info, Package } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { getSmartPlaceholder } from '@/lib/formUtils';
+import {
+  getSmartPlaceholder,
+  parseNumericPrice,
+  getEffectiveUnitLabel,
+  calculatePricedFieldsSummary
+} from '@/lib/formUtils';
 import { getActiveStoreId } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 import ShopLinkList from '@/app/components/ShopLinkList';
@@ -13,6 +18,10 @@ import AccountInfoCard from '@/app/components/AccountInfoCard';
 import StoreBadgeRow from '@/app/components/StoreBadgeRow';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
 import CustomerSaleSection from '@/app/components/CustomerSaleSection';
+import {
+  PricedQuantityControl,
+  PricedTotalDepositBox
+} from '@/app/components/PricedFieldWidgets';
 import { trackStoreVisit } from '@/lib/visitTracker';
 
 export default function CustomerFormPage({
@@ -50,6 +59,9 @@ export default function CustomerFormPage({
   // 사진 및 첨부파일 (Base64 Data URL) 상태
   const [fileValues, setFileValues] = useState<Record<string, string>>({});
   const [fileNames, setFileNames] = useState<Record<string, string>>({});
+
+  // 가격 설정된 수량 항목들의 선택 수량 상태 (field.id -> 수량)
+  const [itemQuantities, setItemQuantities] = useState<Record<number, number>>({});
 
   // 간편 택배 접수 (delivery-preset) 전용: 주문 상품(상품명+수량) 및 결제 방식(매장결제완료 vs 계좌이체/입금자명) 상태
   const [deliveryItems, setDeliveryItems] = useState<{ name: string; qty: string }[]>([
@@ -536,6 +548,20 @@ export default function CustomerFormPage({
       }
     });
 
+    // 가격 자동계산 항목이 있는 폼인 경우: 최소 1개 이상 선택 확인 & 총 입금 금액 자동 기록
+    const priceSummary = calculatePricedFieldsSummary(data?.fields || [], itemQuantities);
+    if (priceSummary.hasPricedFields) {
+      if (priceSummary.totalQty <= 0) {
+        alert('주문(예약)하실 상품 수량을 최소 1개 이상 선택해 주세요.');
+        return;
+      }
+      const unitStr = getEffectiveUnitLabel(priceSummary.pricedFields[0]);
+      dataObj['총 입금 금액'] =
+        priceSummary.savedAmount > 0
+          ? `${priceSummary.finalTotal.toLocaleString('ko-KR')}원 (총 ${priceSummary.totalQty}${unitStr} · 묶음할인 적용)`
+          : `${priceSummary.finalTotal.toLocaleString('ko-KR')}원 (총 ${priceSummary.totalQty}${unitStr})`;
+    }
+
     // 간편 택배 접수 (delivery-preset)인 경우: 상품명, 수량, 결제확인/입금자명 병합
     if (id === 'delivery-preset') {
       const validItems = deliveryItems
@@ -821,6 +847,10 @@ export default function CustomerFormPage({
               const senderFields = data.fields.filter((f: any) => f.label.includes('보내는 분'));
               const receiverFields = data.fields.filter((f: any) => f.label.includes('받는 분'));
               const otherFields = data.fields.filter((f: any) => !f.label.includes('보내는 분') && !f.label.includes('받는 분'));
+              const priceSummary = calculatePricedFieldsSummary(data.fields, itemQuantities);
+              const lastPricedOtherField = [...otherFields]
+                .reverse()
+                .find((f: any) => parseNumericPrice(f.unitPrice) > 0);
 
               const renderField = (field: any, groupType: 'sender' | 'receiver' | 'other') => {
                 let labelClass = "block text-[13px] font-bold mb-1.5 ";
@@ -838,19 +868,29 @@ export default function CustomerFormPage({
                 }
 
                 const displayLabel = field.label ? field.label.replace('보내는 분 - ', '').replace('받는 분 - ', '') : '제목 없는 항목';
+                const isPricedField = parseNumericPrice(field.unitPrice) > 0;
 
                 return (
                   <div key={field.id} className="relative mb-3.5 last:mb-0">
                     <label className={labelClass}>
                       {displayLabel}
-                      {field.required ? (
+                      {isPricedField ? null : field.required ? (
                         <span className="text-red-500 ml-1">*</span>
                       ) : (
                         <span className="text-gray-400 text-[11.5px] font-medium ml-1">(선택)</span>
                       )}
                     </label>
                     
-                    {field.type === 'photo' ? (
+                    {isPricedField ? (
+                      <PricedQuantityControl
+                        field={field}
+                        qty={itemQuantities[field.id] || 0}
+                        isBulkApplied={priceSummary.isBulkApplied}
+                        onChangeQty={nextQty =>
+                          setItemQuantities(prev => ({ ...prev, [field.id]: nextQty }))
+                        }
+                      />
+                    ) : field.type === 'photo' ? (
                       <div className="bg-white border border-gray-300 rounded-xl p-3.5 shadow-sm">
                         {fileValues[field.label] ? (
                           <div className="flex items-center gap-4">
@@ -1205,7 +1245,18 @@ export default function CustomerFormPage({
                         {isResumeForm ? '지원자 이력서 정보' : (senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : isStoreSignupForm ? '단골 등록 · 이름과 연락처를 남겨주세요' : '입력 정보'}
                       </h3>
                       <div>
-                        {otherFields.map((f: any) => renderField(f, 'other'))}
+                        {otherFields.map((f: any) => (
+                          <div key={f.id} className="mb-3.5 last:mb-0">
+                            {renderField(f, 'other')}
+                            {lastPricedOtherField && f.id === lastPricedOtherField.id && (
+                              <PricedTotalDepositBox
+                                fields={data.fields}
+                                quantities={itemQuantities}
+                                accounts={accounts}
+                              />
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}

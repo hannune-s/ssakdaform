@@ -1,8 +1,8 @@
 "use client";
-import { getSmartPlaceholder } from "@/lib/formUtils";
+import { getSmartPlaceholder, parseNumericPrice, formatCommaNumber, getEffectiveUnitLabel } from "@/lib/formUtils";
 
 import { useState, useEffect } from 'react';
-import { X, Eye, Link as LinkIcon, RotateCcw, Copy, Check, Pencil, Trash2, PlusCircle, ExternalLink, GripVertical, ArrowUp, ArrowDown, Star } from 'lucide-react';
+import { X, Eye, Link as LinkIcon, RotateCcw, Copy, Check, Pencil, Trash2, PlusCircle, ExternalLink, GripVertical, ArrowUp, ArrowDown, Star, Calculator } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
 
@@ -14,6 +14,9 @@ interface FormField {
   label: string;
   placeholder: string;
   required: boolean;
+  unitPrice?: number;
+  twoPackPrice?: number;
+  unitLabel?: string;
 }
 
 export default function FormBuilder() {
@@ -29,6 +32,7 @@ export default function FormBuilder() {
   const [formKey, setFormKey] = useState(0);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [openPricePanelIds, setOpenPricePanelIds] = useState<Record<number, boolean>>({});
   const [fields, setFields] = useState<FormField[]>([
     { id: 1, type: 'text', label: '이름', placeholder: '이름을 입력하세요', required: true }
   ]);
@@ -458,6 +462,11 @@ export default function FormBuilder() {
                 {fields.map((field, idx) => {
                   const isDragging = draggedIdx === idx;
                   const isDragOver = dragOverIdx === idx && draggedIdx !== idx;
+                  const hasPrice = parseNumericPrice(field.unitPrice) > 0;
+                  const isPriceOpen = Boolean(openPricePanelIds[field.id]) || hasPrice;
+                  const pairNum = parseNumericPrice(field.twoPackPrice);
+                  const perUnitBulk = pairNum > 0 ? Math.round(pairNum / 2) : 0;
+
                   return (
                     <div
                       key={field.id}
@@ -466,7 +475,7 @@ export default function FormBuilder() {
                       onDragOver={(e) => handleDragOver(e, idx)}
                       onDrop={(e) => handleDrop(e, idx)}
                       onDragEnd={handleDragEnd}
-                      className={`flex items-end gap-2 sm:gap-3 px-3 sm:px-4 py-3.5 sm:py-4 group transition-all ${
+                      className={`px-3 sm:px-4 py-3.5 sm:py-4 group transition-all ${
                         isDragging
                           ? 'opacity-45 bg-indigo-50/60'
                           : isDragOver
@@ -474,63 +483,186 @@ export default function FormBuilder() {
                             : 'hover:bg-gray-50/50'
                       }`}
                     >
-                      {/* 좌측: 드래그 손잡이 (⠿) */}
-                      <div
-                        className="h-[38px] px-1 text-gray-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing flex items-center justify-center shrink-0"
-                        title="마우스로 잡고 끌어서 위치 이동"
-                      >
-                        <GripVertical className="w-5 h-5" />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <label className="block text-[12px] font-semibold text-gray-700 mb-1.5 text-left">
-                          <span className="text-indigo-600 font-extrabold mr-1">{idx + 1}.</span>항목 이름
-                        </label>
-                        <input 
-                          type="text" 
-                          value={field.label}
-                          onChange={(e) => updateField(field.id, 'label', e.target.value)}
-                          placeholder="예: 연락처"
-                          className="w-full h-[38px] px-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white transition-shadow" 
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <label className="block text-[12px] font-semibold text-gray-700 mb-1.5 text-left">안내 문구</label>
-                        <input 
-                          type="text" 
-                          value={field.placeholder}
-                          onChange={(e) => updateField(field.id, 'placeholder', e.target.value)}
-                          placeholder={getSmartPlaceholder(field.label)}
-                          className="w-full h-[38px] px-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white transition-shadow" 
-                        />
-                      </div>
-
-                      {/* 필수 / 선택 전환 버튼 */}
-                      <div className="shrink-0">
-                        <span className="block text-[11px] font-semibold text-gray-500 mb-1.5 text-center">필수여부</span>
-                        <button
-                          type="button"
-                          onClick={() => updateField(field.id, 'required', !field.required)}
-                          className={`h-[38px] px-2.5 sm:px-3 rounded-lg border text-[12px] font-extrabold transition-colors whitespace-nowrap ${
-                            field.required
-                              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                              : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
-                          }`}
-                          title="클릭하여 필수/선택 전환"
+                      <div className="flex items-end gap-2 sm:gap-2.5">
+                        {/* 좌측: 드래그 손잡이 (⠿) */}
+                        <div
+                          className="h-[38px] px-1 text-gray-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing flex items-center justify-center shrink-0"
+                          title="마우스로 잡고 끌어서 위치 이동"
                         >
-                          {field.required ? '필수 *' : '선택'}
+                          <GripVertical className="w-5 h-5" />
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <label className="block text-[12px] font-semibold text-gray-700 mb-1.5 text-left">
+                            <span className="text-indigo-600 font-extrabold mr-1">{idx + 1}.</span>항목 이름
+                          </label>
+                          <input 
+                            type="text" 
+                            value={field.label}
+                            onChange={(e) => updateField(field.id, 'label', e.target.value)}
+                            placeholder="예: 연락처 또는 고기곰탕 수량"
+                            className="w-full h-[38px] px-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white transition-shadow" 
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <label className="block text-[12px] font-semibold text-gray-700 mb-1.5 text-left">안내 문구</label>
+                          <input 
+                            type="text" 
+                            value={field.placeholder}
+                            onChange={(e) => updateField(field.id, 'placeholder', e.target.value)}
+                            placeholder={getSmartPlaceholder(field.label)}
+                            className="w-full h-[38px] px-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white transition-shadow" 
+                          />
+                        </div>
+
+                        {/* 가격 자동계산 토글 버튼 */}
+                        <div className="shrink-0">
+                          <span className="block text-[11px] font-semibold text-gray-500 mb-1.5 text-center">가격계산</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenPricePanelIds(prev => ({
+                                ...prev,
+                                [field.id]: !isPriceOpen
+                              }))
+                            }
+                            className={`h-[38px] px-2.5 rounded-lg border text-[12px] font-extrabold transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
+                              hasPrice
+                                ? 'bg-purple-100 text-[#4C1D95] border-purple-300 hover:bg-purple-200'
+                                : isPriceOpen
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                            }`}
+                            title="수량 선택 및 입금 금액 자동계산 설정"
+                          >
+                            <Calculator className="w-3.5 h-3.5" />
+                            <span>{hasPrice ? '가격켜짐' : '가격설정'}</span>
+                          </button>
+                        </div>
+
+                        {/* 필수 / 선택 전환 버튼 */}
+                        <div className="shrink-0">
+                          <span className="block text-[11px] font-semibold text-gray-500 mb-1.5 text-center">필수여부</span>
+                          <button
+                            type="button"
+                            onClick={() => updateField(field.id, 'required', !field.required)}
+                            className={`h-[38px] px-2.5 sm:px-3 rounded-lg border text-[12px] font-extrabold transition-colors whitespace-nowrap ${
+                              field.required
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
+                            }`}
+                            title="클릭하여 필수/선택 전환"
+                          >
+                            {field.required ? '필수 *' : '선택'}
+                          </button>
+                        </div>
+
+                        {/* 우측: 삭제 버튼 (✕) */}
+                        <button 
+                          type="button"
+                          onClick={() => removeField(field.id)}
+                          className="w-9 h-[38px] shrink-0 flex items-center justify-center text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          title="삭제"
+                        >
+                          <X className="w-5 h-5" />
                         </button>
                       </div>
 
-                      {/* 우측: 삭제 버튼 (✕) - 입력창 높이(38px)에 정확히 중앙 정렬 */}
-                      <button 
-                        type="button"
-                        onClick={() => removeField(field.id)}
-                        className="w-9 h-[38px] shrink-0 flex items-center justify-center text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        title="삭제"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
+                      {/* 수량 · 단가 · 2개 묶음 할인가 설정 바 */}
+                      {isPriceOpen && (
+                        <div className="mt-3 ml-7 p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/90 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <p className="text-[12px] font-extrabold text-[#3B0764] flex items-center gap-1.5">
+                              <Calculator className="w-3.5 h-3.5 text-[#5B21B6]" />
+                              <span>수량 버튼 &amp; 입금 금액 자동계산 설정</span>
+                            </p>
+                            {hasPrice && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFields(prev =>
+                                    prev.map(f =>
+                                      f.id === field.id
+                                        ? { ...f, unitPrice: undefined, twoPackPrice: undefined }
+                                        : f
+                                    )
+                                  );
+                                  setOpenPricePanelIds(prev => ({ ...prev, [field.id]: false }));
+                                }}
+                                className="text-[11px] font-bold text-gray-500 hover:text-red-600 underline"
+                              >
+                                가격계산 끄기
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                1개(1팩) 정상가 (원)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={formatCommaNumber(field.unitPrice)}
+                                onChange={e =>
+                                  updateField(field.id, 'unitPrice', parseNumericPrice(e.target.value))
+                                }
+                                placeholder="예: 9,900"
+                                className="w-full h-[36px] px-3 rounded-lg border border-purple-200 bg-white text-[13px] font-extrabold text-gray-900 focus:outline-none focus:border-[#5B21B6]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                2개 묶음 할인가 (선택 · 원)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={formatCommaNumber(field.twoPackPrice)}
+                                onChange={e =>
+                                  updateField(field.id, 'twoPackPrice', parseNumericPrice(e.target.value))
+                                }
+                                placeholder="예: 17,000"
+                                className="w-full h-[36px] px-3 rounded-lg border border-purple-200 bg-white text-[13px] font-extrabold text-[#5B21B6] focus:outline-none focus:border-[#5B21B6]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                단위 글자 (팩 · 개 · 박스)
+                              </label>
+                              <input
+                                type="text"
+                                value={(field.unitLabel ?? '').replace(/^[\d.,\s]+/, '')}
+                                onChange={e =>
+                                  updateField(
+                                    field.id,
+                                    'unitLabel',
+                                    e.target.value.replace(/^[\d.,\s]+/, '')
+                                  )
+                                }
+                                placeholder={`예: ${getEffectiveUnitLabel({ id: field.id, label: field.label })} (숫자 제외)`}
+                                className="w-full h-[36px] px-3 rounded-lg border border-purple-200 bg-white text-[13px] font-bold text-gray-800 focus:outline-none focus:border-[#5B21B6]"
+                              />
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-purple-900/80 font-medium leading-relaxed">
+                            {perUnitBulk > 0 ? (
+                              <>
+                                ✓ 다른 상품과 합쳐 <b>총 2{getEffectiveUnitLabel(field)} 이상</b> 선택 시 1{getEffectiveUnitLabel(field)}당{' '}
+                                <b className="text-[#5B21B6]">{perUnitBulk.toLocaleString('ko-KR')}원</b> 할인가가 자동 적용됩니다. (3개 이상도 계속 할인가 적용!)
+                              </>
+                            ) : (
+                              <>
+                                • 1개 정상가를 입력하면 고객 화면이 <b>[−] 0 [+]</b> 수량 선택 버튼으로 바뀌고 총 입금 금액이 자동 합산됩니다.
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

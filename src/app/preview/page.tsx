@@ -1,5 +1,9 @@
 "use client";
-import { getSmartPlaceholder } from "@/lib/formUtils";
+import {
+  getSmartPlaceholder,
+  parseNumericPrice,
+  calculatePricedFieldsSummary
+} from "@/lib/formUtils";
 
 import { useEffect, useState } from 'react';
 import DaumPostcode from 'react-daum-postcode';
@@ -9,6 +13,10 @@ import ShopLinkList from '@/app/components/ShopLinkList';
 import CustomerLookupSection from '@/app/components/CustomerLookupSection';
 import AccountInfoCard from '@/app/components/AccountInfoCard';
 import StoreBadgeRow from '@/app/components/StoreBadgeRow';
+import {
+  PricedQuantityControl,
+  PricedTotalDepositBox
+} from '@/app/components/PricedFieldWidgets';
 import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, ShoppingBag, ExternalLink } from 'lucide-react';
 
 type FieldType = 'text' | 'number' | 'phone' | 'date' | 'textarea' | 'checkbox' | 'address';
@@ -33,6 +41,7 @@ export default function PreviewPage() {
   const [currentAddressFieldId, setCurrentAddressFieldId] = useState<number | null>(null);
   const [addressValues, setAddressValues] = useState<Record<number, string>>({});
   const [timeValues, setTimeValues] = useState<Record<number, { ampm: string, hour: string, minute: string }>>({});
+  const [itemQuantities, setItemQuantities] = useState<Record<number, number>>({});
   
   const handleTimeChange = (fieldId: number, part: 'ampm' | 'hour' | 'minute', value: string) => {
     setTimeValues(prev => ({
@@ -269,6 +278,10 @@ export default function PreviewPage() {
               const senderFields = data.fields.filter((f: any) => f.label.includes('보내는 분'));
               const receiverFields = data.fields.filter((f: any) => f.label.includes('받는 분'));
               const otherFields = data.fields.filter((f: any) => !f.label.includes('보내는 분') && !f.label.includes('받는 분'));
+              const priceSummary = calculatePricedFieldsSummary(data.fields, itemQuantities);
+              const lastPricedOtherField = [...otherFields]
+                .reverse()
+                .find((f: any) => parseNumericPrice(f.unitPrice) > 0);
 
               const renderField = (field: any, groupType: 'sender' | 'receiver' | 'other') => {
                 let labelClass = "block text-[13px] font-bold mb-1.5 ";
@@ -286,19 +299,29 @@ export default function PreviewPage() {
                 }
 
                 const displayLabel = field.label ? field.label.replace('보내는 분 - ', '').replace('받는 분 - ', '') : '제목 없는 항목';
+                const isPricedField = parseNumericPrice(field.unitPrice) > 0;
 
                 return (
                   <div key={field.id} className="relative mb-3.5 last:mb-0">
                     <label className={labelClass}>
                       {displayLabel}
-                      {field.required ? (
+                      {isPricedField ? null : field.required ? (
                         <span className="text-red-500 ml-1">*</span>
                       ) : (
                         <span className="text-gray-400 text-[11.5px] font-medium ml-1">(선택)</span>
                       )}
                     </label>
                     
-                    {field.type === 'textarea' ? (
+                    {isPricedField ? (
+                      <PricedQuantityControl
+                        field={field}
+                        qty={itemQuantities[field.id] || 0}
+                        isBulkApplied={priceSummary.isBulkApplied}
+                        onChangeQty={nextQty =>
+                          setItemQuantities(prev => ({ ...prev, [field.id]: nextQty }))
+                        }
+                      />
+                    ) : field.type === 'textarea' ? (
                       <textarea 
                         name={field.label}
                         className={inputClass}
@@ -413,7 +436,18 @@ export default function PreviewPage() {
                         {(senderFields.length > 0 || receiverFields.length > 0) ? '기타 정보' : '입력 정보'}
                       </h3>
                       <div>
-                        {otherFields.map((f: any) => renderField(f, 'other'))}
+                        {otherFields.map((f: any) => (
+                          <div key={f.id} className="mb-3.5 last:mb-0">
+                            {renderField(f, 'other')}
+                            {lastPricedOtherField && f.id === lastPricedOtherField.id && (
+                              <PricedTotalDepositBox
+                                fields={data.fields}
+                                quantities={itemQuantities}
+                                accounts={accounts}
+                              />
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -434,7 +468,7 @@ export default function PreviewPage() {
             
             <div className="pt-6 sm:pt-8">
               <button className="w-full py-4 bg-gradient-to-r from-[#4C1D95] to-[#6D28D9] text-white rounded-xl font-semibold text-lg hover:from-[#3B0764] hover:to-[#5B21B6] active:transform active:scale-[0.99] transition-all shadow-lg shadow-purple-900/20">
-                제출하기
+                {data?.submitButtonText || '제출하기'}
               </button>
             </div>
           </form>
