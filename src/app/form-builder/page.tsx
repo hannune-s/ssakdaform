@@ -38,10 +38,27 @@ export default function FormBuilder() {
     { id: 1, type: 'text', label: '이름', placeholder: '이름을 입력하세요', required: true }
   ]);
 
+  const resolveBuilderStoreId = () => {
+    let sid = getActiveStoreId();
+    if (typeof window !== 'undefined') {
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (isLocalhost) {
+        const previewParam = new URLSearchParams(window.location.search).get('previewStore');
+        if (previewParam && previewParam.trim()) {
+          sid = previewParam.trim();
+        }
+      }
+    }
+    return sid;
+  };
+
   const syncCustomFormsToDb = async (forms: any[]) => {
-    const activeStoreId = getActiveStoreId();
+    const activeStoreId = resolveBuilderStoreId();
     localStorage.setItem(`ssakdaform_custom_forms_${activeStoreId}`, JSON.stringify(forms));
-    localStorage.setItem('ssakdaform_custom_forms', JSON.stringify(forms));
+    if (activeStoreId === getActiveStoreId()) {
+      localStorage.setItem('ssakdaform_custom_forms', JSON.stringify(forms));
+    }
     try {
       await supabase
         .from('ssakdaform_stores')
@@ -54,13 +71,16 @@ export default function FormBuilder() {
 
   // 로컬 스토리지 및 DB에서 초안 및 저장된 폼 목록 불러오기
   useEffect(() => {
-    const activeStoreId = getActiveStoreId();
+    const activeStoreId = resolveBuilderStoreId();
+    const isDefaultSessionStore = activeStoreId === getActiveStoreId();
     const loggedIn = getLoggedInStore();
-    if (loggedIn?.store_name) {
+    if (isDefaultSessionStore && loggedIn?.store_name) {
       setStoreName(loggedIn.store_name);
     }
 
-    const draft = localStorage.getItem(`ssakdaform_draft_${activeStoreId}`) || localStorage.getItem('ssakdaform_draft');
+    const draft =
+      localStorage.getItem(`ssakdaform_draft_${activeStoreId}`) ||
+      (isDefaultSessionStore ? localStorage.getItem('ssakdaform_draft') : null);
     if (draft) {
       try {
         const parsed = JSON.parse(draft);
@@ -75,7 +95,9 @@ export default function FormBuilder() {
       }
     }
 
-    const storedForms = localStorage.getItem(`ssakdaform_custom_forms_${activeStoreId}`) || localStorage.getItem('ssakdaform_custom_forms');
+    const storedForms =
+      localStorage.getItem(`ssakdaform_custom_forms_${activeStoreId}`) ||
+      (isDefaultSessionStore ? localStorage.getItem('ssakdaform_custom_forms') : null);
     if (storedForms) {
       try {
         setSavedForms(JSON.parse(storedForms));
@@ -95,7 +117,9 @@ export default function FormBuilder() {
           if (Array.isArray(data.custom_forms) && data.custom_forms.length > 0) {
             setSavedForms(data.custom_forms);
             localStorage.setItem(`ssakdaform_custom_forms_${activeStoreId}`, JSON.stringify(data.custom_forms));
-            localStorage.setItem('ssakdaform_custom_forms', JSON.stringify(data.custom_forms));
+            if (isDefaultSessionStore) {
+              localStorage.setItem('ssakdaform_custom_forms', JSON.stringify(data.custom_forms));
+            }
           }
         }
       });
@@ -106,7 +130,7 @@ export default function FormBuilder() {
   // 값이 변경될 때마다 로컬 스토리지에 자동 저장 (새로고침 방지)
   useEffect(() => {
     if (isLoaded) {
-      const activeStoreId = getActiveStoreId();
+      const activeStoreId = resolveBuilderStoreId();
       const draftStr = JSON.stringify({
         storeName,
         formTitle,
@@ -116,7 +140,9 @@ export default function FormBuilder() {
         fields
       });
       localStorage.setItem(`ssakdaform_draft_${activeStoreId}`, draftStr);
-      localStorage.setItem('ssakdaform_draft', draftStr);
+      if (activeStoreId === getActiveStoreId()) {
+        localStorage.setItem('ssakdaform_draft', draftStr);
+      }
     }
   }, [storeName, formTitle, formDescription, submitButtonText, eventPeriod, fields, isLoaded]);
 
@@ -417,10 +443,10 @@ export default function FormBuilder() {
         )}
       </div>
 
-      <div key={formKey} className="flex flex-col lg:flex-row gap-5 lg:gap-6">
+      <div key={formKey} className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-6 items-start">
         
         {/* 왼쪽: 폼 기본 정보 설정 */}
-        <div className="lg:col-span-1 space-y-4">
+        <div className="lg:col-span-1 min-w-0 space-y-4">
           <div className="bg-indigo-50/50 p-4 sm:p-5 rounded-xl border border-indigo-100 shadow-sm">
             <h3 className="font-semibold text-[15px] text-indigo-900 mb-3 border-b border-indigo-100 pb-2">기본 정보 설정</h3>
             <div className="space-y-3">
@@ -485,7 +511,7 @@ export default function FormBuilder() {
         </div>
 
         {/* 오른쪽: 입력 항목 리스트 (빌더) */}
-        <div className="lg:col-span-2 space-y-3 flex-1">
+        <div className="lg:col-span-2 min-w-0 space-y-3">
           <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-sm mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-semibold text-[15px] text-gray-800">입력 항목 관리</h3>
@@ -764,117 +790,119 @@ export default function FormBuilder() {
               </div>
             )}
           </div>
-
-          {savedForms.length > 0 && (
-            <div className="mt-10 bg-white p-5 sm:p-6 rounded-2xl border border-gray-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-              <div className="mb-4">
-                <h3 className="font-extrabold text-gray-900 text-[16px] sm:text-[17px] flex items-center gap-2">
-                  <span className="w-2 h-5 bg-blue-600 rounded-full inline-block"></span>
-                  저장된 맞춤형 폼 관리
-                </h3>
-                <p className="text-[12.5px] text-gray-500 mt-1">
-                  각 폼의 <strong>[바로가기]</strong>로 화면을 확인하거나, <strong>[링크 복사]</strong>를 눌러 원하는 고객에게만 신청서를 보내실 수 있습니다.
-                </p>
-              </div>
-              <div className="space-y-2.5">
-                {savedForms.map((form, idx) => {
-                  const isEditingThis = editingFormId === form.id;
-                  const isCopiedThis = copiedFormId === form.id;
-                  const hasExplicitMain = savedForms.some(f => f.isMain);
-                  const isMainThis = Boolean(form.isMain) || (!hasExplicitMain && idx === 0);
-                  const shortCode = getFormShortCode(form, idx);
-                  const shortPath = `/f/${encodeURIComponent(getActiveStoreId())}/${encodeURIComponent(shortCode)}`;
-                  return (
-                    <div 
-                      key={form.id || idx} 
-                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border transition-all ${
-                        isEditingThis 
-                          ? 'bg-amber-50/60 border-amber-300 shadow-sm' 
-                          : isMainThis
-                            ? 'bg-purple-50/50 border-purple-300 shadow-sm'
-                            : 'bg-gray-50 border-gray-100 hover:bg-white hover:border-purple-200 hover:shadow-sm'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-bold text-gray-800 text-[14.5px] sm:text-[15px] truncate">{form.formTitle}</h4>
-                          {isMainThis && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-extrabold bg-[#5B21B6] text-white rounded-md shrink-0">
-                              <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
-                              매장 대표 화면 (/store/{getActiveStoreId()})
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-md shrink-0">
-                            {shortPath}
-                          </span>
-                          {isEditingThis && (
-                            <span className="px-2 py-0.5 text-[11px] font-bold bg-amber-200/80 text-amber-900 rounded-md shrink-0">
-                              수정 중
-                            </span>
-                          )}
-                        </div>
-                        {form.formDescription ? (
-                          <p className="text-[12.5px] text-gray-500 mt-0.5 line-clamp-1">{form.formDescription}</p>
-                        ) : (
-                          <p className="text-[12px] text-gray-400 mt-0.5">입력 항목 {form.fields?.length || 0}개</p>
-                        )}
-                      </div>
-                      
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center">
-                        {!isMainThis && (
-                          <button
-                            type="button"
-                            onClick={() => handleSetMainForm(form.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-bold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
-                            title="우리 매장 통합 링크(/store/...)로 접속했을 때 이 폼이 바로 열리게 합니다"
-                          >
-                            <Star className="w-3.5 h-3.5 text-amber-500" />
-                            대표 화면 지정
-                          </button>
-                        )}
-                        <a
-                          href={shortPath}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-purple-800 bg-purple-50 border border-purple-200 hover:bg-purple-100 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          바로가기
-                        </a>
-                        <button 
-                          onClick={() => handleCopySavedFormLink(form, idx)}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold rounded-lg transition-colors whitespace-nowrap border ${
-                            isCopiedThis
-                              ? 'bg-green-50 text-green-700 border-green-200'
-                              : 'bg-indigo-50 text-indigo-700 border-indigo-100 hover:bg-indigo-100'
-                          }`}
-                        >
-                          {isCopiedThis ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          {isCopiedThis ? '복사됨' : '링크 복사'}
-                        </button>
-                        <button 
-                          onClick={() => handleEditForm(form)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-gray-700 bg-white border border-gray-200 hover:bg-gray-100 rounded-lg transition-colors whitespace-nowrap shadow-xs"
-                        >
-                          <Pencil className="w-3.5 h-3.5 text-gray-500" />
-                          수정
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteForm(form.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-red-600 bg-red-50 border border-red-100 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          삭제
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {/* 하단 전체 폭: 저장된 맞춤형 폼 관리 */}
+      {savedForms.length > 0 && (
+        <div className="mt-8 bg-white p-5 sm:p-6 rounded-2xl border border-gray-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+          <div className="mb-4">
+            <h3 className="font-extrabold text-gray-900 text-[16px] sm:text-[17px] flex items-center gap-2">
+              <span className="w-2 h-5 bg-blue-600 rounded-full inline-block"></span>
+              저장된 맞춤형 폼 관리
+            </h3>
+            <p className="text-[12.5px] text-gray-500 mt-1">
+              각 폼의 <strong>[바로가기]</strong>로 화면을 확인하거나, <strong>[링크 복사]</strong>를 눌러 원하는 고객에게만 신청서를 보내실 수 있습니다.
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            {savedForms.map((form, idx) => {
+              const builderStoreId = resolveBuilderStoreId();
+              const isEditingThis = editingFormId === form.id;
+              const isCopiedThis = copiedFormId === form.id;
+              const hasExplicitMain = savedForms.some(f => f.isMain);
+              const isMainThis = Boolean(form.isMain) || (!hasExplicitMain && idx === 0);
+              const shortCode = getFormShortCode(form, idx);
+              const shortPath = `/f/${encodeURIComponent(builderStoreId)}/${encodeURIComponent(shortCode)}`;
+              return (
+                <div 
+                  key={form.id || idx} 
+                  className={`flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 py-3.5 rounded-xl border transition-all ${
+                    isEditingThis 
+                      ? 'bg-amber-50/60 border-amber-300 shadow-sm' 
+                      : isMainThis
+                        ? 'bg-purple-50/50 border-purple-300 shadow-sm'
+                        : 'bg-gray-50 border-gray-100 hover:bg-white hover:border-purple-200 hover:shadow-sm'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-bold text-gray-800 text-[14.5px] sm:text-[15px] break-keep">{form.formTitle}</h4>
+                      {isMainThis && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-extrabold bg-[#5B21B6] text-white rounded-md shrink-0">
+                          <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
+                          매장 대표 화면 (/store/{builderStoreId})
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-md shrink-0">
+                        {shortPath}
+                      </span>
+                      {isEditingThis && (
+                        <span className="px-2 py-0.5 text-[11px] font-bold bg-amber-200/80 text-amber-900 rounded-md shrink-0">
+                          수정 중
+                        </span>
+                      )}
+                    </div>
+                    {form.formDescription ? (
+                      <p className="text-[12.5px] text-gray-500 mt-0.5 line-clamp-1">{form.formDescription}</p>
+                    ) : (
+                      <p className="text-[12px] text-gray-400 mt-0.5">입력 항목 {form.fields?.length || 0}개</p>
+                    )}
+                  </div>
+                  
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-end md:self-center">
+                    {!isMainThis && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetMainForm(form.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-bold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+                        title="우리 매장 통합 링크(/store/...)로 접속했을 때 이 폼이 바로 열리게 합니다"
+                      >
+                        <Star className="w-3.5 h-3.5 text-amber-500" />
+                        대표 화면 지정
+                      </button>
+                    )}
+                    <a
+                      href={shortPath}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-purple-800 bg-purple-50 border border-purple-200 hover:bg-purple-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      바로가기
+                    </a>
+                    <button 
+                      onClick={() => handleCopySavedFormLink(form, idx)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold rounded-lg transition-colors whitespace-nowrap border ${
+                        isCopiedThis
+                          ? 'bg-green-50 text-green-700 border-green-200'
+                          : 'bg-indigo-50 text-indigo-700 border-indigo-100 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {isCopiedThis ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {isCopiedThis ? '복사됨' : '링크 복사'}
+                    </button>
+                    <button 
+                      onClick={() => handleEditForm(form)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-gray-700 bg-white border border-gray-200 hover:bg-gray-100 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-gray-500" />
+                      수정
+                    </button>
+                    <button 
+                      onClick={() => handleDeleteForm(form.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-[12.5px] font-bold text-red-600 bg-red-50 border border-red-100 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      삭제
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
