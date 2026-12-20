@@ -113,7 +113,7 @@ export default function FormBuilder() {
       localStorage.setItem(`ssakdaform_draft_${activeStoreId}`, draftStr);
       localStorage.setItem('ssakdaform_draft', draftStr);
     }
-  }, [storeName, formTitle, formDescription, eventPeriod, fields, isLoaded]);
+  }, [storeName, formTitle, formDescription, submitButtonText, eventPeriod, fields, isLoaded]);
 
   const addField = (type: FieldType) => {
     setFields([...fields, { 
@@ -196,7 +196,7 @@ export default function FormBuilder() {
   };
 
   const handlePreview = () => {
-    localStorage.setItem('ssakdaform_preview', JSON.stringify({ storeName, formTitle, formDescription, eventPeriod: eventPeriod.trim(), fields }));
+    localStorage.setItem('ssakdaform_preview', JSON.stringify({ storeName, formTitle, formDescription, submitButtonText: submitButtonText.trim(), eventPeriod: eventPeriod.trim(), fields }));
     
     // 모바일 크기에 맞춘 팝업창 띄우기 (화면 중앙 정렬)
     const width = 480;
@@ -503,6 +503,23 @@ export default function FormBuilder() {
                           placeholder={getSmartPlaceholder(field.label)}
                           className="w-full h-[38px] px-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none text-[13px] bg-white transition-shadow" 
                         />
+                      </div>
+
+                      {/* 필수 / 선택 전환 버튼 */}
+                      <div className="shrink-0">
+                        <span className="block text-[11px] font-semibold text-gray-500 mb-1.5 text-center">필수여부</span>
+                        <button
+                          type="button"
+                          onClick={() => updateField(field.id, 'required', !field.required)}
+                          className={`h-[38px] px-2.5 sm:px-3 rounded-lg border text-[12px] font-extrabold transition-colors whitespace-nowrap ${
+                            field.required
+                              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                              : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
+                          }`}
+                          title="클릭하여 필수/선택 전환"
+                        >
+                          {field.required ? '필수 *' : '선택'}
+                        </button>
                       </div>
 
                       {/* 우측: 삭제 버튼 (✕) - 입력창 높이(38px)에 정확히 중앙 정렬 */}

@@ -59,6 +59,14 @@ function formatPriceDisplay(val?: string) {
   });
 }
 
+function checkIsPushActive(d?: StoreSaleData | null): boolean {
+  if (!d || !d.isActive) return false;
+  if (d.pushType === 'notice') {
+    return Boolean((d.title && d.title.trim()) || (d.story && d.story.trim()));
+  }
+  return Array.isArray(d.items) && d.items.length > 0;
+}
+
 export default function CustomerSaleSection({ storeId, storeName, badgeMode = false }: CustomerSaleSectionProps) {
   const [saleData, setSaleData] = useState<StoreSaleData | null>(null);
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
@@ -141,10 +149,33 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
       const d = myRow.data as StoreSaleData;
       setSaleData(d);
 
-      if (d.isActive && Array.isArray(d.items) && d.items.length > 0) {
+      if (checkIsPushActive(d)) {
         if (isInitial && !hasAutoOpenedRef.current) {
           hasAutoOpenedRef.current = true;
-          setIsSaleModalOpen(true);
+          let shouldAutoOpen = true;
+          if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            const fromPushUrl = params.get('sale') === '1';
+            const curPath = window.location.pathname;
+            const targetPath = (d.linkUrl || '').split('?')[0];
+            if (!fromPushUrl) {
+              if (targetPath && targetPath === curPath) {
+                shouldAutoOpen = false;
+              } else {
+                try {
+                  const seenKey = `ssakdaform_seen_push_${storeId}`;
+                  if (d.updatedAt && sessionStorage.getItem(seenKey) === d.updatedAt) {
+                    shouldAutoOpen = false;
+                  } else if (d.updatedAt) {
+                    sessionStorage.setItem(seenKey, d.updatedAt);
+                  }
+                } catch {}
+              }
+            }
+          }
+          if (shouldAutoOpen) {
+            setIsSaleModalOpen(true);
+          }
         } else if (
           !isInitial &&
           lastUpdatedAtRef.current &&
@@ -285,9 +316,11 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
     }
   };
 
-  const hasActiveSale = Boolean(
-    saleData && saleData.isActive && Array.isArray(saleData.items) && saleData.items.length > 0
-  );
+  const hasActiveSale = checkIsPushActive(saleData);
+  const isNoticeMode = saleData?.pushType === 'notice';
+  const displayPeriod = isNoticeMode
+    ? (saleData?.noticePeriodText ?? saleData?.period ?? '').trim()
+    : (saleData?.period ?? '').trim();
 
   return (
     <>
@@ -301,7 +334,7 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
           }}
           className="relative h-[46px] rounded-xl border border-[#F3B6C4] bg-[#FDE9ED] hover:bg-[#FBDCE3] text-[#9F1D3D] text-[13.5px] font-extrabold tracking-tight flex items-center justify-center gap-1.5 shadow-[0_1px_3px_rgba(159,29,61,0.10)] transition-colors active:scale-[0.97]"
         >
-          <span>{isSubscribing ? '설정 중' : '세일'}</span>
+          <span>{isSubscribing ? '설정 중' : '세일·소식'}</span>
           {hasActiveSale && (
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
           )}
@@ -320,15 +353,19 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
                   {saleData!.title}
                 </p>
                 <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold">
-                  실시간 특가
+                  {isNoticeMode ? saleData!.noticeCategory || '매장 새 소식' : '실시간 특가'}
                 </span>
               </div>
               <p className="text-[12.5px] sm:text-[13px] font-extrabold text-rose-700 mt-1 break-keep">
-                ⏰ {saleData!.period || '홈화면에 꼭 추가해주세요! 실시간 세일·득템 소식'}
+                {displayPeriod
+                  ? `⏰ ${displayPeriod}`
+                  : isNoticeMode
+                    ? '터치하여 매장 새 소식을 확인해 보세요'
+                    : '⏰ 홈화면에 꼭 추가해주세요! 실시간 세일·득템 소식'}
               </p>
             </div>
             <div className="flex items-center gap-0.5 px-3 py-1.5 rounded-lg bg-rose-600 group-hover:bg-rose-700 text-white text-[11.5px] font-extrabold shadow-xs transition-colors shrink-0">
-              <span>특가 보기</span>
+              <span>{isNoticeMode ? '소식 보기' : '특가 보기'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
           </div>
@@ -364,40 +401,64 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
 
       )}
 
-      {/* 고객 화면: 단골 특가 모달 */}
+      {/* 고객 화면: 단골 특가 & 매장 소식 모달 */}
       {isSaleModalOpen && hasActiveSale && (
         <div
           className="fixed inset-0 z-[130] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setIsSaleModalOpen(false)}
         >
           <div
-            className="bg-white w-full max-w-sm rounded-2xl overflow-hidden shadow-xl border border-rose-200 animate-in zoom-in-95 duration-200"
+            className={`bg-white w-full max-w-sm rounded-2xl overflow-hidden shadow-xl border animate-in zoom-in-95 duration-200 ${
+              isNoticeMode ? 'border-purple-200' : 'border-rose-200'
+            }`}
             onClick={e => e.stopPropagation()}
           >
-            {/* 팝업 상단 헤더: 내가먼저 득템! 카드의 부드러운 핑크/로즈 컬러감 적용 */}
-            <div className="bg-gradient-to-r from-[#FFF1F2] via-[#FFF5F5] to-[#FFE4E6] border-b border-rose-200 px-5 py-5 relative">
+            {/* 팝업 상단 헤더 */}
+            <div
+              className={`border-b px-5 py-5 relative ${
+                isNoticeMode
+                  ? 'bg-gradient-to-r from-[#F5F0FF] via-[#FAF8FF] to-[#EDE5FF] border-purple-200'
+                  : 'bg-gradient-to-r from-[#FFF1F2] via-[#FFF5F5] to-[#FFE4E6] border-rose-200'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsSaleModalOpen(false)}
-                className="absolute top-4 right-4 w-7 h-7 rounded-full bg-rose-200/60 hover:bg-rose-200 text-rose-900 flex items-center justify-center transition-colors"
+                className={`absolute top-4 right-4 w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                  isNoticeMode
+                    ? 'bg-purple-200/60 hover:bg-purple-200 text-purple-950'
+                    : 'bg-rose-200/60 hover:bg-rose-200 text-rose-900'
+                }`}
                 aria-label="닫기"
               >
                 <X className="w-4 h-4" />
               </button>
 
               <span className="inline-block px-2.5 py-0.5 rounded-full bg-purple-100/90 text-[#4C1D95] border border-purple-200 text-[11px] font-extrabold mb-1.5">
-                {storeName} · 실시간 특가
+                {storeName} · {isNoticeMode ? saleData!.noticeCategory || '매장 새 소식' : '실시간 특가'}
               </span>
 
               <h3 className="text-[19px] font-black text-gray-900 leading-snug break-keep pr-6">
                 {saleData!.title}
               </h3>
 
-              {saleData!.period && (
-                <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 border border-rose-300 shadow-2xs">
-                  <Clock className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span className="text-[14px] sm:text-[14.5px] font-extrabold text-rose-700 tracking-tight break-keep">
-                    {saleData!.period}
+              {displayPeriod && (
+                <div
+                  className={`mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 border shadow-2xs ${
+                    isNoticeMode ? 'border-purple-300' : 'border-rose-300'
+                  }`}
+                >
+                  <Clock
+                    className={`w-4 h-4 shrink-0 ${
+                      isNoticeMode ? 'text-[#5B21B6]' : 'text-rose-600'
+                    }`}
+                  />
+                  <span
+                    className={`text-[13.5px] sm:text-[14.5px] font-extrabold tracking-tight break-keep ${
+                      isNoticeMode ? 'text-[#4C1D95]' : 'text-rose-700'
+                    }`}
+                  >
+                    {displayPeriod}
                   </span>
                 </div>
               )}
@@ -409,69 +470,93 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
                 <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[13px] text-amber-950 font-medium leading-relaxed whitespace-pre-line break-keep">
                   <div className="flex items-center gap-1.5 text-amber-800 font-extrabold text-[12.5px] mb-1.5">
                     <Flower2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>사장님 이야기</span>
+                    <span>{isNoticeMode ? '사장님 안내' : '사장님 이야기'}</span>
                   </div>
                   {saleData!.story}
                 </div>
               )}
 
-              <div className="divide-y divide-rose-100/80 border border-rose-200 rounded-xl overflow-hidden">
-                {saleData!.items.map(item => (
-                  <div
-                    key={item.id}
-                    className={`px-4 py-3.5 flex items-center justify-between gap-3 ${
-                      item.soldOut ? 'bg-gray-100/90' : 'bg-white'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-[15px] sm:text-[15.5px] font-extrabold break-keep leading-snug ${
-                          item.soldOut ? 'line-through text-gray-400' : 'text-gray-900'
+              {!isNoticeMode && (
+                <>
+                  <div className="divide-y divide-rose-100/80 border border-rose-200 rounded-xl overflow-hidden">
+                    {saleData!.items.map(item => (
+                      <div
+                        key={item.id}
+                        className={`px-4 py-3.5 flex items-center justify-between gap-3 ${
+                          item.soldOut ? 'bg-gray-100/90' : 'bg-white'
                         }`}
                       >
-                        {item.name}
-                      </p>
-                    </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`text-[15px] sm:text-[15.5px] font-extrabold break-keep leading-snug ${
+                              item.soldOut ? 'line-through text-gray-400' : 'text-gray-900'
+                            }`}
+                          >
+                            {item.name}
+                          </p>
+                        </div>
 
-                    {item.soldOut ? (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-sm font-bold text-gray-400 line-through">
-                          {formatPriceDisplay(item.salePrice)}
-                        </span>
-                        <span className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-extrabold tracking-tight shadow-2xs">
-                          품절
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="text-right shrink-0 flex flex-col items-end">
-                        {item.originalPrice && (
-                          <span className="text-[12.5px] font-bold text-gray-500 line-through leading-tight">
-                            {formatPriceDisplay(item.originalPrice)}
-                          </span>
+                        {item.soldOut ? (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-sm font-bold text-gray-400 line-through">
+                              {formatPriceDisplay(item.salePrice)}
+                            </span>
+                            <span className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-extrabold tracking-tight shadow-2xs">
+                              품절
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-right shrink-0 flex flex-col items-end">
+                            {item.originalPrice && (
+                              <span className="text-[12.5px] font-bold text-gray-500 line-through leading-tight">
+                                {formatPriceDisplay(item.originalPrice)}
+                              </span>
+                            )}
+                            <span className="text-[18px] sm:text-[19px] font-black text-rose-600 tracking-tight leading-tight mt-0.5">
+                              {formatPriceDisplay(item.salePrice)}
+                            </span>
+                          </div>
                         )}
-                        <span className="text-[18px] sm:text-[19px] font-black text-rose-600 tracking-tight leading-tight mt-0.5">
-                          {formatPriceDisplay(item.salePrice)}
-                        </span>
                       </div>
-                    )}
+                    ))}
                   </div>
-                ))}
-              </div>
 
-              {/* 선착순 현장 판매 & 전화 예약(킵) 불가 안내 */}
-              <div className="px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200/90 text-[11.5px] text-gray-600 font-semibold leading-relaxed break-keep">
-                ※ 특가 상품은 <strong className="text-gray-900 font-extrabold">현장 방문 선착순 판매</strong>로 진행되어 전화 예약(킵)이 어려울 수 있으며, 준비된 수량 소진 시 조기 마감됩니다.
-              </div>
+                  {/* 선착순 현장 판매 & 전화 예약(킵) 불가 안내 */}
+                  <div className="px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200/90 text-[11.5px] text-gray-600 font-semibold leading-relaxed break-keep">
+                    ※ 특가 상품은 <strong className="text-gray-900 font-extrabold">현장 방문 선착순 판매</strong>로 진행되어 전화 예약(킵)이 어려울 수 있으며, 준비된 수량 소진 시 조기 마감됩니다.
+                  </div>
+                </>
+              )}
 
-              {/* 팝업 내 세일소식 받기 & 홈추가 안내 */}
+              {isNoticeMode && saleData!.linkUrl && saleData!.linkUrl.trim() !== '' && (() => {
+                const rawLink = saleData!.linkUrl.trim();
+                const safeHref =
+                  rawLink.startsWith('/') || /^https?:\/\//i.test(rawLink)
+                    ? rawLink
+                    : `https://${rawLink}`;
+                return (
+                  <a
+                    href={safeHref}
+                    target={safeHref.startsWith('http') ? '_blank' : '_self'}
+                    rel="noreferrer"
+                    onClick={() => setIsSaleModalOpen(false)}
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#5B21B6] hover:bg-[#4C1D95] text-white text-sm font-black shadow-sm flex items-center justify-center gap-1.5 transition-colors active:scale-[0.99]"
+                  >
+                    <span>{saleData!.linkLabel?.trim() || '바로가기'}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </a>
+                );
+              })()}
+
+              {/* 팝업 내 소식 받기 & 홈추가 안내 */}
               {!isSubscribed ? (
                 <div className="px-3.5 py-3 rounded-xl bg-[#FFF1F2] border border-rose-200 flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-extrabold text-rose-950">
-                      다음 특가도 먼저 알림 받으시겠어요?
+                      매장 새 소식과 특가를 먼저 알림 받으시겠어요?
                     </p>
                     <p className="text-[11px] font-semibold text-rose-800/80 mt-0.5">
-                      홈화면에 추가하고 실시간 세일 소식을 받아보세요.
+                      홈화면에 추가하고 실시간 알림을 받아보세요.
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -481,7 +566,7 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
                       onClick={handleEnablePushAndAddHome}
                       className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11.5px] font-extrabold"
                     >
-                      세일소식 받기
+                      알림 받기
                     </button>
                     <button
                       type="button"
@@ -500,7 +585,7 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
                     title="누르면 이 기기의 푸시 알림을 다시 확인합니다"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-rose-600" />
-                    <span>실시간 세일 알림 켜짐 (다시 확인)</span>
+                    <span>실시간 매장 알림 켜짐 (다시 확인)</span>
                   </div>
                   <button
                     type="button"

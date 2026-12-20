@@ -425,7 +425,7 @@ export default function DemoAdminHub() {
                       : 'bg-[#FFF1F2] text-rose-900 hover:bg-[#FFE4E6] border border-rose-200 shadow-sm'
                   }`}
                 >
-                  특가푸시
+                  알림·특가푸시
                 </button>
               </div>
 

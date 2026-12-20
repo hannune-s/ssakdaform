@@ -47,7 +47,7 @@ export default function StoreBadgeRow({
           onClick={e => e.preventDefault()}
           className="h-[46px] rounded-xl border border-[#F3B6C4] bg-[#FDE9ED] text-[#9F1D3D] text-[13.5px] font-extrabold tracking-tight flex items-center justify-center shadow-[0_1px_3px_rgba(159,29,61,0.10)]"
         >
-          세일
+          세일·소식
         </button>
       ) : (
         <CustomerSaleSection storeId={storeId} storeName={storeName} badgeMode />

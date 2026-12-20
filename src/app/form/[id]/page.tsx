@@ -843,7 +843,11 @@ export default function CustomerFormPage({
                   <div key={field.id} className="relative mb-3.5 last:mb-0">
                     <label className={labelClass}>
                       {displayLabel}
-                      {field.required && <span className="text-red-500 ml-1">*</span>}
+                      {field.required ? (
+                        <span className="text-red-500 ml-1">*</span>
+                      ) : (
+                        <span className="text-gray-400 text-[11.5px] font-medium ml-1">(선택)</span>
+                      )}
                     </label>
                     
                     {field.type === 'photo' ? (

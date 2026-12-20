@@ -433,7 +433,7 @@ export default function AdminHub() {
                   ? 'bg-rose-600 text-white shadow-md shadow-rose-900/15' 
                   : 'bg-[#FFF1F2] text-rose-900 hover:bg-[#FFE4E6] border border-rose-200 shadow-sm'
               }`}
-            >특가푸시</button>
+            >알림·특가푸시</button>
           </div>
           
           {/* 2번 줄: 단골관리 / 간편폼접수 / 택배접수 / 이력서접수 */}
