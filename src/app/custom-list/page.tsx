@@ -17,16 +17,13 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
   const [savedFeedbackId, setSavedFeedbackId] = useState<string | null>(null);
 
   const getResponseFormTitle = (res: any): string => {
-    const fromData = String(res?.data?.formTitle || '').trim();
+    const fromData = String(res?.data?._formTitle || res?.data?.formTitle || '').trim();
     if (fromData) return fromData;
-    const matched = customForms.find(
-      (f: any) =>
-        String(f.id) === String(res?.form_id) ||
-        String(f.shortCode) === String(res?.form_id) ||
-        String(f.formTitle) === String(res?.form_id)
-    );
+    const matched = findMatchedCustomForm(customForms, res?.form_id, res?.data);
     if (matched?.formTitle) return String(matched.formTitle).trim();
-    return String(res?.form_id || '기본 간편폼').trim();
+    const rawId = String(res?.form_id || '').trim();
+    if (!rawId || rawId.startsWith('custom-')) return '이전 맞춤폼';
+    return rawId;
   };
 
   // 매장에 등록된 커스텀 폼 제목들 + 실제 접수된 폼 제목들을 합쳐 자동 필터 탭 생성
@@ -228,7 +225,7 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
 
   const partitionOrderSections = (res: any) => {
     const rawData = res?.data || {};
-    const matchedForm = findMatchedCustomForm(customForms, res?.form_id);
+    const matchedForm = findMatchedCustomForm(customForms, res?.form_id, rawData);
     const pricedLabels = new Set<string>(
       (matchedForm?.fields || [])
         .filter((f: any) => parseNumericPrice(f?.unitPrice) > 0)
@@ -275,6 +272,478 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
 
   const openDetails = (res: any) => {
     setSelectedResponse(res);
+  };
+
+  const handlePrintBatchList = () => {
+    if (filteredResponses.length === 0) {
+      alert('인쇄할 접수 내역이 없습니다.');
+      return;
+    }
+
+    const listTitle =
+      selectedFormFilter === 'ALL'
+        ? '전체 간편폼 접수 리스트'
+        : `${selectedFormFilter} — 접수 리스트`;
+
+    const normalizedRows = filteredResponses.map(res => {
+      const sec = partitionOrderSections(res);
+      const statusText = res.status || '접수대기';
+      const isCancelled = statusText === '취소됨';
+
+      let name = '-';
+      let phone = '-';
+      let depositor = '';
+      let address = '';
+
+      for (const [k, v] of sec.customerEntries) {
+        const val = String(v || '').trim();
+        if (!val) continue;
+        if (name === '-' && /이름|성함|고객명|예약자|신청자|주문자/.test(k)) name = val;
+        else if (phone === '-' && /연락처|전화번호|휴대폰|핸드폰/.test(k)) phone = val;
+        else if (!depositor && /입금자/.test(k)) depositor = val;
+        else if (!address && /주소|배송지/.test(k)) address = val;
+      }
+
+      const activeItems: { name: string; display: string; qty: number; unit: string }[] = [];
+      for (const [k, v] of sec.orderItemEntries) {
+        if (isZeroQtyValue(v)) continue;
+        const cleanName = k.replace(/\s*수량\s*$/, '').trim() || k;
+        const valStr = String(v || '').trim();
+        if (!valStr) continue;
+        const qtyMatch = valStr.match(/^(\d+)\s*(팩|개|병|박스|세트|인분|잔|봉|통)?/);
+        const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 0;
+        const unit = qtyMatch && qtyMatch[2] ? qtyMatch[2] : '';
+        // 리스트 표에서는 "(4,500원)" 부연설명 대신 "육수곰탕 1팩" 처럼 한눈에 읽히게 정리
+        const shortQty = valStr.replace(/\s*\([^)]*원[^)]*\)\s*$/, '').trim() || valStr;
+        activeItems.push({
+          name: cleanName,
+          display: `${cleanName} ${shortQty}`,
+          qty,
+          unit
+        });
+      }
+
+      const depositParsed = sec.totalDepositEntry
+        ? parseDepositDisplay(sec.totalDepositEntry[1])
+        : null;
+      const depositNumeric = depositParsed
+        ? parseNumericPrice(depositParsed.mainAmount)
+        : 0;
+
+      let scheduleDate = '';
+      let scheduleTime = '';
+      const extraDetails: string[] = [];
+
+      for (const [k, v] of sec.detailEntries) {
+        const val = String(v || '').trim();
+        if (!val) continue;
+        if (!scheduleDate && /날짜|일자|픽업일|예약일|방문일/.test(k)) {
+          scheduleDate = val;
+        } else if (!scheduleTime && /시간/.test(k)) {
+          scheduleTime = val;
+        } else {
+          extraDetails.push(`${k}: ${val}`);
+        }
+      }
+      if (address) extraDetails.unshift(`주소: ${address}`);
+
+      const memoParts: string[] = [];
+      for (const [, v] of sec.memoEntries) {
+        const val = String(v || '').trim();
+        if (val && val !== '-') memoParts.push(val);
+      }
+      if (sec.customerNotice) {
+        memoParts.push(`[전달메모] ${sec.customerNotice}`);
+      }
+
+      return {
+        id: res.id,
+        submittedAt: res.submitted_at,
+        submittedDateStr: new Date(res.submitted_at).toLocaleDateString('ko-KR', {
+          month: '2-digit',
+          day: '2-digit'
+        }),
+        submittedTimeStr: new Date(res.submitted_at).toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit'
+        }),
+        formTitle: sec.formTitle,
+        status: statusText,
+        isCancelled,
+        name,
+        phone,
+        depositor,
+        activeItems,
+        depositAmountStr: depositParsed ? depositParsed.mainAmount : '',
+        depositNumeric,
+        scheduleDate,
+        scheduleTime,
+        scheduleCombined: [scheduleDate, scheduleTime].filter(Boolean).join(' '),
+        notesCombined: [...extraDetails, ...memoParts].join(' / ')
+      };
+    });
+
+    const hasFormCol = selectedFormFilter === 'ALL';
+    const hasDepositorCol = normalizedRows.some(r => Boolean(r.depositor));
+    const hasItemsCol = normalizedRows.some(r => r.activeItems.length > 0);
+    const hasDepositCol = normalizedRows.some(r => Boolean(r.depositAmountStr));
+    const hasScheduleCol = normalizedRows.some(r => Boolean(r.scheduleCombined));
+    const hasNotesCol = normalizedRows.some(r => Boolean(r.notesCombined));
+    const isOrderLike = hasItemsCol || hasDepositCol || hasScheduleCol;
+
+    const printWin = window.open('', '_blank', 'width=1060,height=920');
+    if (!printWin) {
+      alert('팝업 차단을 해제해 주세요.');
+      return;
+    }
+
+    const printedAtStr = new Date().toLocaleString('ko-KR');
+    const serializedRows = JSON.stringify(normalizedRows).replace(/</g, '\\u003c');
+
+    printWin.document.write(`<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(listTitle)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      color: #111827;
+      background: #F8FAFC;
+      padding: 16px;
+    }
+    @media print {
+      body { background: #FFFFFF; padding: 0; }
+      .no-print { display: none !important; }
+    }
+    .toolbar {
+      max-width: 980px;
+      margin: 0 auto 14px;
+      background: #FFFFFF;
+      border: 1.5px solid #DDD6FE;
+      border-radius: 14px;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 4px 14px rgba(76, 29, 149, 0.07);
+    }
+    .tool-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-sort {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      font-size: 12px;
+      font-weight: 800;
+      color: #374151;
+      cursor: pointer;
+    }
+    .btn-sort.active {
+      background: #5B21B6;
+      color: #FFFFFF;
+      border-color: #5B21B6;
+    }
+    .chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #374151;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+    .btn-print {
+      padding: 8px 18px;
+      border-radius: 10px;
+      border: none;
+      background: #3B0764;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .btn-print:hover { background: #4C1D95; }
+    .sheet {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #FFFFFF;
+      border: 1.5px solid #1E1B4B;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(135deg, #3B0764 0%, #4C1D95 60%, #312E81 100%);
+      color: #FFFFFF;
+      padding: 15px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+    }
+    .store-name { font-size: 12px; font-weight: 700; color: #DDD6FE; margin-bottom: 3px; }
+    .title { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; }
+    .printed-at { font-size: 11px; color: #E0E7FF; font-weight: 600; text-align: right; }
+    .summary-bar {
+      background: #F5F3FF;
+      border-bottom: 1.5px solid #DDD6FE;
+      padding: 11px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 18px;
+      font-size: 12.5px;
+    }
+    .sum-badge {
+      font-weight: 900;
+      color: #3B0764;
+    }
+    .sum-items {
+      font-weight: 800;
+      color: #1F2937;
+    }
+    .sum-items b {
+      color: #5B21B6;
+      font-weight: 900;
+    }
+    .sum-money {
+      font-size: 14px;
+      font-weight: 900;
+      color: #5B21B6;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    thead th {
+      background: #F8FAFC;
+      color: #1E293B;
+      font-weight: 900;
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1.5px solid #CBD5E1;
+      white-space: nowrap;
+    }
+    tbody tr {
+      border-bottom: 1px solid #E2E8F0;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    tbody tr:nth-child(even) { background: #FCFDFE; }
+    tbody tr.cancelled {
+      opacity: 0.5;
+      text-decoration: line-through;
+      background: #FEF2F2;
+    }
+    td {
+      padding: 8.5px 10px;
+      vertical-align: middle;
+      color: #111827;
+      line-height: 1.38;
+    }
+    .col-no { width: 34px; text-align: center; font-weight: 800; color: #64748B; }
+    .name-main { font-weight: 900; font-size: 13px; color: #111827; }
+    .phone-sub { font-weight: 700; font-size: 11.5px; color: #4338CA; margin-top: 1px; white-space: nowrap; }
+    .depositor-tag {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #F3E8FF;
+      color: #5B21B6;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+    .item-line { font-weight: 800; color: #1E1B4B; font-size: 12.5px; }
+    .money-cell { font-weight: 900; color: #5B21B6; font-size: 13px; white-space: nowrap; }
+    .sched-date { font-weight: 900; color: #0F766E; font-size: 12.5px; white-space: nowrap; }
+    .sched-time { font-weight: 800; color: #115E59; font-size: 11.5px; }
+    .notes-cell { font-size: 11.5px; font-weight: 600; color: #374151; max-width: 210px; word-break: break-word; }
+    .chk-cell { white-space: nowrap; font-size: 11.5px; font-weight: 800; color: #334155; }
+    .sq {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 1.6px solid #475569;
+      border-radius: 2px;
+      vertical-align: -2px;
+      margin-right: 3px;
+      background: #FFFFFF;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div class="tool-group">
+      <button type="button" id="btnSortSubmitted" class="btn-sort active">접수시간순</button>
+      ${hasScheduleCol ? '<button type="button" id="btnSortSchedule" class="btn-sort">픽업·예약 날짜순</button>' : ''}
+      <label class="chk-label">
+        <input type="checkbox" id="chkHideCancelled" checked />
+        취소된 내역 제외
+      </label>
+    </div>
+    <button type="button" class="btn-print" onclick="window.print()">🖨️ 바로 인쇄 / PDF 저장</button>
+  </div>
+
+  <div class="sheet">
+    <div class="header">
+      <div>
+        ${storeDisplayName ? `<div class="store-name">${escapeHtml(storeDisplayName)}</div>` : ''}
+        <div class="title">${escapeHtml(listTitle)}</div>
+      </div>
+      <div class="printed-at">출력일시: ${escapeHtml(printedAtStr)}</div>
+    </div>
+
+    <div id="summaryBar" class="summary-bar"></div>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="col-no">No</th>
+          ${!isOrderLike ? '<th>접수일시</th>' : ''}
+          ${hasFormCol ? '<th>폼 구분</th>' : ''}
+          <th>이름 · 연락처${hasDepositorCol ? ' (입금자)' : ''}</th>
+          ${hasItemsCol ? '<th>주문 품목 · 수량</th>' : ''}
+          ${hasDepositCol ? '<th>입금 금액</th>' : ''}
+          ${hasScheduleCol ? '<th>픽업 · 예약 일시</th>' : ''}
+          ${hasNotesCol ? '<th>요청사항 · 메모</th>' : ''}
+          <th>확인 체크</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const RAW_ROWS = ${serializedRows};
+    const CONFIG = {
+      hasFormCol: ${hasFormCol},
+      hasDepositorCol: ${hasDepositorCol},
+      hasItemsCol: ${hasItemsCol},
+      hasDepositCol: ${hasDepositCol},
+      hasScheduleCol: ${hasScheduleCol},
+      hasNotesCol: ${hasNotesCol},
+      isOrderLike: ${isOrderLike}
+    };
+
+    let sortMode = ${hasScheduleCol ? "'schedule'" : "'submitted'"};
+    let hideCancelled = true;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function render() {
+      const btnSub = document.getElementById('btnSortSubmitted');
+      const btnSch = document.getElementById('btnSortSchedule');
+      if (btnSub) btnSub.className = 'btn-sort' + (sortMode === 'submitted' ? ' active' : '');
+      if (btnSch) btnSch.className = 'btn-sort' + (sortMode === 'schedule' ? ' active' : '');
+
+      let rows = RAW_ROWS.filter(r => !(hideCancelled && r.isCancelled));
+
+      if (sortMode === 'schedule') {
+        rows = rows.slice().sort((a, b) => {
+          const da = (a.scheduleDate || '9999-99-99') + ' ' + (a.scheduleTime || '');
+          const db = (b.scheduleDate || '9999-99-99') + ' ' + (b.scheduleTime || '');
+          return da.localeCompare(db, 'ko');
+        });
+      }
+
+      // 집계 계산 (취소건 제외)
+      const validRows = rows.filter(r => !r.isCancelled);
+      const itemMap = {};
+      let totalMoney = 0;
+
+      validRows.forEach(r => {
+        totalMoney += r.depositNumeric || 0;
+        (r.activeItems || []).forEach(it => {
+          if (!itemMap[it.name]) itemMap[it.name] = { qty: 0, unit: it.unit || '' };
+          itemMap[it.name].qty += it.qty || 0;
+          if (!itemMap[it.name].unit && it.unit) itemMap[it.name].unit = it.unit;
+        });
+      });
+
+      const itemSummaryParts = Object.keys(itemMap).map(name => {
+        const info = itemMap[name];
+        return info.qty > 0
+          ? esc(name) + ' <b>총 ' + info.qty + esc(info.unit || '개') + '</b>'
+          : esc(name);
+      });
+
+      let summaryHtml = '<span class="sum-badge">총 ' + validRows.length + '건</span>';
+      if (itemSummaryParts.length > 0) {
+        summaryHtml += '<span class="sum-items">품목별 총 수량 : ' + itemSummaryParts.join(' &nbsp;·&nbsp; ') + '</span>';
+      }
+      if (totalMoney > 0) {
+        summaryHtml += '<span class="sum-money">입금 합계 : ' + totalMoney.toLocaleString('ko-KR') + '원</span>';
+      }
+      document.getElementById('summaryBar').innerHTML = summaryHtml;
+
+      if (rows.length === 0) {
+        document.getElementById('tableBody').innerHTML =
+          '<tr><td colspan="9" style="text-align:center;padding:28px;color:#6B7280;font-weight:700;">표시할 접수 내역이 없습니다.</td></tr>';
+        return;
+      }
+
+      const bodyHtml = rows.map((r, idx) => {
+        const depDiff = r.depositor && r.depositor !== r.name;
+        const depositorBadge = r.depositor
+          ? '<div class="depositor-tag">입금자: ' + esc(r.depositor) + '</div>'
+          : '';
+        const itemsHtml = (r.activeItems || []).length > 0
+          ? r.activeItems.map(it => '<div class="item-line">' + esc(it.display) + '</div>').join('')
+          : '-';
+        const schedHtml = r.scheduleDate || r.scheduleTime
+          ? '<div class="sched-date">' + esc(r.scheduleDate || '-') + '</div>' +
+            (r.scheduleTime ? '<div class="sched-time">' + esc(r.scheduleTime) + '</div>' : '')
+          : '-';
+        const chkHtml = r.isCancelled
+          ? '취소됨'
+          : CONFIG.isOrderLike
+            ? '<span class="sq"></span>입금 &nbsp;<span class="sq"></span>전달'
+            : '<span class="sq"></span>확인 (' + esc(r.status) + ')';
+
+        return '<tr class="' + (r.isCancelled ? 'cancelled' : '') + '">' +
+          '<td class="col-no">' + (idx + 1) + '</td>' +
+          (!CONFIG.isOrderLike
+            ? '<td style="white-space:nowrap;font-weight:700;">' + esc(r.submittedDateStr) + ' <span style="color:#4F46E5;">' + esc(r.submittedTimeStr) + '</span></td>'
+            : '') +
+          (CONFIG.hasFormCol ? '<td style="font-weight:800;color:#4C1D95;">' + esc(r.formTitle) + '</td>' : '') +
+          '<td><div class="name-main">' + esc(r.name) + '</div><div class="phone-sub">' + esc(r.phone) + '</div>' + depositorBadge + '</td>' +
+          (CONFIG.hasItemsCol ? '<td>' + itemsHtml + '</td>' : '') +
+          (CONFIG.hasDepositCol ? '<td class="money-cell">' + esc(r.depositAmountStr || '-') + '</td>' : '') +
+          (CONFIG.hasScheduleCol ? '<td>' + schedHtml + '</td>' : '') +
+          (CONFIG.hasNotesCol ? '<td class="notes-cell">' + esc(r.notesCombined || '-') + '</td>' : '') +
+          '<td class="chk-cell">' + chkHtml + '</td>' +
+        '</tr>';
+      }).join('');
+
+      document.getElementById('tableBody').innerHTML = bodyHtml;
+    }
+
+    const btnSubEl = document.getElementById('btnSortSubmitted');
+    const btnSchEl = document.getElementById('btnSortSchedule');
+    const chkHideEl = document.getElementById('chkHideCancelled');
+    if (btnSubEl) btnSubEl.onclick = function() { sortMode = 'submitted'; render(); };
+    if (btnSchEl) btnSchEl.onclick = function() { sortMode = 'schedule'; render(); };
+    if (chkHideEl) chkHideEl.onchange = function(e) { hideCancelled = e.target.checked; render(); };
+
+    render();
+  </script>
+</body>
+</html>`);
+    printWin.document.close();
   };
 
   const handlePrint = () => {
@@ -670,6 +1139,19 @@ export default function CustomList({ searchQuery = '' }: { searchQuery?: string 
           <h1 className="text-[19px] md:text-xl font-bold text-gray-900 mb-1">간편폼접수</h1>
           <p className="text-[13px] text-gray-500">고객들이 제출한 간편폼(설문/주문) 리스트입니다. 안내메모를 입력하고 완료를 누르면 고객 조회 화면에 바로 전달됩니다.</p>
         </div>
+        <button
+          type="button"
+          onClick={handlePrintBatchList}
+          disabled={filteredResponses.length === 0}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#3B0764] hover:bg-[#4C1D95] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[13px] font-extrabold shadow-sm active:scale-95 transition-all shrink-0 self-start md:self-auto"
+        >
+          <Printer className="w-4 h-4" />
+          <span>
+            {selectedFormFilter === 'ALL'
+              ? `전체 리스트 인쇄 (${filteredResponses.length}건)`
+              : `'${selectedFormFilter}' 리스트 인쇄 (${filteredResponses.length}건)`}
+          </span>
+        </button>
       </div>
 
       {/* 폼별 자동 필터 탭 (사장님이 만든 폼 제목들이 자동으로 표시됨) */}

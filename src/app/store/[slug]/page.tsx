@@ -634,7 +634,7 @@ export default function StoreHubPage() {
                   ) : (
                     lookupResults.map((item) => {
                       const d = item.data || {};
-                      const matchedForm = findMatchedCustomForm(lookupCustomForms, item.form_id);
+                      const matchedForm = findMatchedCustomForm(lookupCustomForms, item.form_id, d);
                       const meta = getFormCategoryMeta(item.form_id, d, matchedForm);
                       const status = item.status || meta.defaultPending;
                       const isDone =

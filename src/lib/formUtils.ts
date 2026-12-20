@@ -83,17 +83,58 @@ export function calculatePricedFieldsSummary(
   };
 }
 
-export function findMatchedCustomForm(customForms: any[] | undefined | null, formId?: string | null) {
-  if (!Array.isArray(customForms) || !formId) return null;
-  const fid = String(formId);
-  return (
-    customForms.find(
+export function findMatchedCustomForm(
+  customForms: any[] | undefined | null,
+  formId?: string | null,
+  responseData?: Record<string, any> | null
+) {
+  if (!Array.isArray(customForms) || customForms.length === 0) return null;
+  const fid = String(formId || '');
+
+  if (fid) {
+    const direct = customForms.find(
       (f: any) =>
         String(f?.id) === fid ||
         String(f?.shortCode) === fid ||
         String(f?.formTitle) === fid
-    ) || null
-  );
+    );
+    if (direct) return direct;
+  }
+
+  // 저장된 _formTitle / formTitle 이 있으면 제목으로 매칭
+  const savedTitle = String(responseData?._formTitle || responseData?.formTitle || '').trim();
+  if (savedTitle) {
+    const byTitle = customForms.find((f: any) => String(f?.formTitle || '').trim() === savedTitle);
+    if (byTitle) return byTitle;
+  }
+
+  // 사장님이 같은 폼을 지우고 새로 만들어 form_id(custom-...)가 바뀐 경우, 입력 항목 이름 유사도로 자동 매칭
+  if (responseData && typeof responseData === 'object') {
+    const dataKeys = Object.keys(responseData).filter(
+      k => !k.startsWith('_') && k !== 'formTitle' && k !== '총 입금 금액'
+    );
+    if (dataKeys.length >= 2) {
+      let bestForm: any = null;
+      let bestRatio = 0;
+      for (const f of customForms) {
+        const fieldLabels = new Set(
+          (Array.isArray(f?.fields) ? f.fields : [])
+            .map((fld: any) => String(fld?.label || '').trim())
+            .filter(Boolean)
+        );
+        if (fieldLabels.size === 0) continue;
+        const matchCount = dataKeys.filter(k => fieldLabels.has(k.trim())).length;
+        const ratio = matchCount / dataKeys.length;
+        if (matchCount >= 2 && ratio >= 0.6 && ratio > bestRatio) {
+          bestRatio = ratio;
+          bestForm = f;
+        }
+      }
+      if (bestForm) return bestForm;
+    }
+  }
+
+  return null;
 }
 
 function isTrailingMemoField(key: string): boolean {
