@@ -69,12 +69,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const rawTarget = (event.notification.data && event.notification.data.url) || '/';
+  const sep = rawTarget.includes('?') ? '&' : '?';
+  const targetUrl = rawTarget.includes('src=') ? rawTarget : rawTarget + sep + 'src=push';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url.includes(targetUrl.split('?')[0]) && 'focus' in client) {
+        if (client.url.includes(rawTarget.split('?')[0]) && 'focus' in client) {
           client.postMessage({ type: 'SSAKDAFORM_OPEN_SALE_MODAL' });
           return client.focus();
         }

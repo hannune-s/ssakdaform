@@ -24,7 +24,9 @@ import {
   KeyRound,
   Eye,
   EyeOff,
-  ShieldCheck
+  ShieldCheck,
+  Copy,
+  Link2
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore } from '@/lib/storeSession';
@@ -175,6 +177,8 @@ export default function HanookAdminPage() {
   const [statsPeriod, setStatsPeriod] = useState<'today' | '7days' | 'all'>('today');
   const [statsPageFilter, setStatsPageFilter] = useState<'all' | 'store_qr' | 'blog'>('all');
   const [excludeAdminVisits, setExcludeAdminVisits] = useState(true);
+  const [trackingLinkTarget, setTrackingLinkTarget] = useState<'store' | 'blog'>('store');
+  const [copiedSourceTag, setCopiedSourceTag] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -193,6 +197,9 @@ export default function HanookAdminPage() {
       }
       // 어드민에 접속한 기기는 관리자 기기로 표시해 통계에서 구분 가능하도록 저장
       localStorage.setItem('hanook_exclude_my_device', '1');
+      if (new URLSearchParams(window.location.search).get('tab') === 'stats') {
+        setActiveMenu('stats');
+      }
     } catch {}
 
     loadData();
@@ -665,6 +672,61 @@ export default function HanookAdminPage() {
   const periodLabel =
     statsPeriod === 'today' ? '오늘' : statsPeriod === '7days' ? '최근 7일' : '전체';
 
+  const resolveDisplaySource = (d?: VisitLogData): string => {
+    if (!d) return '직접 접속 (QR·주소)';
+    const raw = String(d.referrer || '').trim();
+    if (!raw || raw === 'QR / 직접접속') {
+      if (d.channel === 'App') return '홈화면 앱 실행';
+      if (Number(d.visitCount || 1) > 1) return '저장창 / 직접 재방문';
+      return '직접 접속 (QR·주소)';
+    }
+    return raw;
+  };
+
+  const getSourceBadgeClass = (sourceLabel: string): string => {
+    if (sourceLabel.includes('당근')) return 'bg-orange-50 text-orange-700 border-orange-200';
+    if (sourceLabel.includes('현장 QR')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (sourceLabel.includes('푸시')) return 'bg-rose-50 text-rose-700 border-rose-200';
+    if (sourceLabel.includes('네이버') || sourceLabel.includes('블로그'))
+      return 'bg-green-50 text-green-700 border-green-200';
+    if (sourceLabel.includes('카톡') || sourceLabel.includes('카카오'))
+      return 'bg-amber-50 text-amber-800 border-amber-200';
+    if (sourceLabel.includes('인스타')) return 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200';
+    if (sourceLabel.includes('홈화면 앱')) return 'bg-sky-50 text-sky-700 border-sky-200';
+    if (sourceLabel.includes('재방문')) return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    if (sourceLabel.includes('내부 이동')) return 'bg-gray-100 text-gray-600 border-gray-200';
+    return 'bg-slate-50 text-slate-700 border-slate-200';
+  };
+
+  const sourceCounts = Object.entries(
+    filteredVisits.reduce<Record<string, number>>((acc, row) => {
+      const label = resolveDisplaySource(row.data);
+      acc[label] = (acc[label] || 0) + 1;
+      return acc;
+    }, {})
+  ).sort((a, b) => b[1] - a[1]);
+
+  const TRACKING_CHANNELS = [
+    { tag: 'daangn', name: '당근마켓 프로필용', badge: '당근마켓' },
+    { tag: 'naver', name: '네이버 플레이스·블로그용', badge: '네이버' },
+    { tag: 'insta', name: '인스타그램 프로필용', badge: '인스타그램' },
+    { tag: 'kakao', name: '카톡 · 문자 안내용', badge: '카톡 / 문자' },
+    { tag: 'qr', name: '매장 현장 QR코드용', badge: '매장 현장 QR' }
+  ];
+
+  const handleCopyTrackingUrl = (tag: string) => {
+    const prodOrigin =
+      typeof window !== 'undefined' && !window.location.hostname.includes('localhost')
+        ? window.location.origin
+        : 'https://ssakdaform-9cqv.vercel.app';
+    const basePath = trackingLinkTarget === 'store' ? '/store/j00337' : '/hanook';
+    const fullUrl = `${prodOrigin}${basePath}?src=${tag}`;
+    navigator.clipboard.writeText(fullUrl).then(() => {
+      setCopiedSourceTag(tag);
+      setTimeout(() => setCopiedSourceTag(prev => (prev === tag ? null : prev)), 2000);
+    });
+  };
+
   const formatVisitDateTime = (isoStr: string) => {
     try {
       const d = new Date(isoStr);
@@ -954,6 +1016,117 @@ export default function HanookAdminPage() {
               </div>
             </div>
 
+            {/* 유입 출처별 실시간 집계 + 채널별 구분 링크 원클릭 복사 */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* 좌측: 유입 출처별 건수 요약 */}
+              <div className="lg:col-span-5 bg-white rounded-2xl p-5 shadow-xs border border-gray-200/80">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-[13.5px] font-black text-gray-900">
+                    유입 출처별 집계 ({periodLabel})
+                  </h3>
+                  <span className="text-[11px] font-semibold text-gray-400">
+                    어디서 들어왔는지 구분
+                  </span>
+                </div>
+                {sourceCounts.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-4 text-center">
+                    집계된 방문 기록이 없습니다.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {sourceCounts.map(([srcName, cnt]) => (
+                      <div
+                        key={srcName}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg border font-extrabold ${getSourceBadgeClass(
+                            srcName
+                          )}`}
+                        >
+                          {srcName}
+                        </span>
+                        <span className="font-black text-gray-800">
+                          {cnt}회 <span className="text-gray-400 font-semibold">({pct(cnt)}%)</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 우측: 당근·네이버·인스타·QR 유입 구분용 링크 복사 */}
+              <div className="lg:col-span-7 bg-white rounded-2xl p-5 shadow-xs border border-gray-200/80">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h3 className="text-[13.5px] font-black text-gray-900 flex items-center gap-1.5">
+                    <Link2 className="w-4 h-4 text-[#059669]" />
+                    <span>채널별 유입 구분용 링크 복사</span>
+                  </h3>
+                  <div className="inline-flex p-0.5 rounded-lg bg-gray-100 border border-gray-200 text-[11px] font-extrabold">
+                    <button
+                      type="button"
+                      onClick={() => setTrackingLinkTarget('store')}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        trackingLinkTarget === 'store'
+                          ? 'bg-white text-gray-900 shadow-2xs'
+                          : 'text-gray-500 hover:text-gray-800'
+                      }`}
+                    >
+                      매장 싹다폼 (/store/j00337)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTrackingLinkTarget('blog')}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        trackingLinkTarget === 'blog'
+                          ? 'bg-white text-gray-900 shadow-2xs'
+                          : 'text-gray-500 hover:text-gray-800'
+                      }`}
+                    >
+                      블로그 (/hanook)
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11.5px] text-gray-500 font-medium mb-3 leading-relaxed">
+                  당근마켓·네이버·인스타 프로필에 아래 전용 링크를 복사해 걸어두시면 누가 어디를 보고 들어왔는지 정확히 찍힙니다. (싹다폼 어드민의 QR 다운로드 및 푸시 알림은 자동 적용됨)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TRACKING_CHANNELS.map((ch) => {
+                    const isCopied = copiedSourceTag === ch.tag;
+                    return (
+                      <button
+                        key={ch.tag}
+                        type="button"
+                        onClick={() => handleCopyTrackingUrl(ch.tag)}
+                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all active:scale-[0.99] ${
+                          isCopied
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                            : 'bg-gray-50/70 hover:bg-gray-100/80 border-gray-200 text-gray-800'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-extrabold truncate">{ch.name}</div>
+                          <div className="text-[10.5px] text-gray-400 font-mono truncate">
+                            {trackingLinkTarget === 'store' ? '/store/j00337' : '/hanook'}?src={ch.tag}
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold shrink-0 ${
+                            isCopied
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white border border-gray-200 text-gray-700'
+                          }`}
+                        >
+                          {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{isCopied ? '복사됨' : '복사'}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             {/* 최근 접속 기록 테이블 */}
             <div className="bg-white rounded-2xl shadow-xs border border-gray-200/80 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -1016,8 +1189,19 @@ export default function HanookAdminPage() {
                                 {d.channel || 'Mobile Web'}
                               </span>
                             </td>
-                            <td className="px-4 py-3.5 text-gray-700 font-semibold whitespace-nowrap">
-                              {d.referrer || 'QR / 직접접속'}
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              {(() => {
+                                const srcLabel = resolveDisplaySource(d);
+                                return (
+                                  <span
+                                    className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-[11.5px] font-extrabold ${getSourceBadgeClass(
+                                      srcLabel
+                                    )}`}
+                                  >
+                                    {srcLabel}
+                                  </span>
+                                );
+                              })()}
                               {d.isAdmin && (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 text-[10px] font-bold">
                                   관리자

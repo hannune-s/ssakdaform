@@ -71,7 +71,8 @@ export default function AdminHub() {
     try {
       const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ssakdaform-9cqv.vercel.app';
       const storeLink = `${currentOrigin}/store/${storeId}`;
-      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=10&data=${encodeURIComponent(storeLink)}`;
+      const qrScanLink = `${storeLink}?src=qr`;
+      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=10&data=${encodeURIComponent(qrScanLink)}`;
 
       const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
         const img = new Image();
@@ -176,7 +177,8 @@ export default function AdminHub() {
   const handlePrintQrPoster = () => {
     const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ssakdaform-9cqv.vercel.app';
     const storeLink = `${currentOrigin}/store/${storeId}`;
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=10&data=${encodeURIComponent(storeLink)}`;
+    const qrScanLink = `${storeLink}?src=qr`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=10&data=${encodeURIComponent(qrScanLink)}`;
     const displayStore = storeName || `${storeId} 매장`;
     const isA5 = qrSize === 'a5';
 
@@ -761,7 +763,8 @@ export default function AdminHub() {
                           ? window.location.origin
                           : 'https://ssakdaform-9cqv.vercel.app') +
                           '/store/' +
-                          storeId
+                          storeId +
+                          '?src=qr'
                       )}`}
                       alt="Store QR Code"
                       className="w-36 h-36 mx-auto"
