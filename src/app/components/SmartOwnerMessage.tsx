@@ -2,42 +2,65 @@
 
 import React from 'react';
 
-// 인라인 강조 파서: **직접 굵게** 및 가격(예: 4,900원, 17,000원, 1만3천원) 자동 강조
+// 인라인 강조 파서:
+// 1) **수동 굵게**
+// 2) 문장 속 [강조단어] 또는 【강조단어】 -> 따뜻한 포인트 하이라이트 배지
+// 3) 가격(예: 4,900원, 17,000원, 1만3천원, 3천원) -> 진한 브라운-테라코타 볼드
 function renderInlineFormatted(text: string): React.ReactNode[] {
   if (!text) return [];
 
-  // 1차: **수동 굵게** 토큰 분리
-  const boldSplit = text.split(/(\*\*[^*]+\*\*)/g);
+  const tokenRegex =
+    /(\*\*[^*]+\*\*|\[[^\[\]\n]{1,28}\]|【[^【】\n]{1,28}】|\d{1,3}(?:,\d{3})+\s*원|\d+\s*만\s*(?:\d+\s*천\s*)?원|\d+\s*천\s*원)/g;
+
+  const parts = text.split(tokenRegex);
   const nodes: React.ReactNode[] = [];
   let keySeq = 0;
 
-  const priceRegex = /(\d{1,3}(?:,\d{3})+\s*원|\d+\s*만\s*(?:\d+\s*천\s*)?원|\d+\s*천\s*원)/g;
-
-  boldSplit.forEach(part => {
+  parts.forEach(part => {
     if (!part) return;
+
+    // 1. **굵게**
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      const inner = part.slice(2, -2);
       nodes.push(
         <strong key={`b-${keySeq++}`} className="font-black text-[#2C1606]">
-          {inner}
+          {part.slice(2, -2)}
         </strong>
       );
       return;
     }
 
-    const subParts = part.split(priceRegex);
-    subParts.forEach(sub => {
-      if (!sub) return;
-      if (/^(\d{1,3}(?:,\d{3})+\s*원|\d+\s*만\s*(?:\d+\s*천\s*)?원|\d+\s*천\s*원)$/.test(sub)) {
+    // 2. [단골], [단골에게만], 【특가】 등 대괄호 포인트 강조
+    if (
+      (part.startsWith('[') && part.endsWith(']') && part.length > 2) ||
+      (part.startsWith('【') && part.endsWith('】') && part.length > 2)
+    ) {
+      const inner = part.slice(1, -1).trim();
+      if (inner) {
         nodes.push(
-          <strong key={`p-${keySeq++}`} className="font-extrabold text-[#8C2D0B]">
-            {sub}
+          <strong
+            key={`br-${keySeq++}`}
+            className="inline-block px-1.5 py-[0.5px] mx-[1px] rounded-md bg-amber-200/75 border border-amber-300/90 text-[#361604] font-extrabold leading-snug align-baseline"
+          >
+            {inner}
           </strong>
         );
-      } else {
-        nodes.push(<React.Fragment key={`t-${keySeq++}`}>{sub}</React.Fragment>);
+        return;
       }
-    });
+    }
+
+    // 3. 가격 강조 (4,900원, 3천원 등)
+    if (
+      /^(\d{1,3}(?:,\d{3})+\s*원|\d+\s*만\s*(?:\d+\s*천\s*)?원|\d+\s*천\s*원)$/.test(part)
+    ) {
+      nodes.push(
+        <strong key={`p-${keySeq++}`} className="font-extrabold text-[#8C2D0B]">
+          {part}
+        </strong>
+      );
+      return;
+    }
+
+    nodes.push(<React.Fragment key={`t-${keySeq++}`}>{part}</React.Fragment>);
   });
 
   return nodes;
@@ -53,7 +76,22 @@ function splitKeyValue(raw: string): { keyLabel: string; restValue: string } | n
 }
 
 export default function SmartOwnerMessage({ text }: { text: string }) {
-  const lines = String(text || '').split(/\r?\n/);
+  const rawLines = String(text || '').split(/\r?\n/);
+  const nonEmptyLines = rawLines.map(l => l.trim()).filter(Boolean);
+
+  // 줄바꿈(엔터) 없이 한 덩어리로 길게 적힌 안내글(예: '단골할래요?')은 문장 단위로 자연스럽게 줄 간격을 나누어 가독성 향상
+  let lines = rawLines;
+  if (nonEmptyLines.length === 1 && nonEmptyLines[0].length >= 45) {
+    const splitSentences = nonEmptyLines[0]
+      .split(/(?<=[.!?])\s+(?=[가-힣A-Za-z0-9\[【"'])/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (splitSentences.length >= 2) {
+      lines = splitSentences;
+    }
+  }
+
+  const isAutoSplitParagraph = lines !== rawLines;
   const elements: React.ReactNode[] = [];
 
   let prevKind: 'init' | 'blank' | 'heading' | 'bullet' | 'caution' | 'subnote' | 'paragraph' =
@@ -73,10 +111,12 @@ export default function SmartOwnerMessage({ text }: { text: string }) {
 
     // 1. 소제목 줄: ■, □, ◆, ▶, ● 또는 단독 [소제목] / 【소제목】
     const headingSymbolMatch = trimmed.match(/^[■□◆◈▶●▪]\s*(.+)$/);
-    const bracketOnlyMatch = !headingSymbolMatch ? trimmed.match(/^(\[[^\]]+\]|【[^】]+】)$/) : null;
+    const bracketOnlyMatch = !headingSymbolMatch ? trimmed.match(/^(\[[^\[\]]+\]|【[^【】]+】)$/) : null;
 
     if (headingSymbolMatch || bracketOnlyMatch) {
-      let headingBody = headingSymbolMatch ? headingSymbolMatch[1].trim() : trimmed;
+      let headingBody = headingSymbolMatch
+        ? headingSymbolMatch[1].trim()
+        : trimmed.slice(1, -1).trim();
       let hasMustRead = false;
 
       if (/\(\s*필독\s*\)\s*$/.test(headingBody)) {
@@ -216,5 +256,5 @@ export default function SmartOwnerMessage({ text }: { text: string }) {
     prevKind = 'paragraph';
   });
 
-  return <div className="space-y-0.5">{elements}</div>;
+  return <div className={isAutoSplitParagraph ? 'space-y-1.5' : 'space-y-0.5'}>{elements}</div>;
 }

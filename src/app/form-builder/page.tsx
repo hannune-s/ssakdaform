@@ -493,7 +493,7 @@ export default function FormBuilder() {
                   rows={5}
                 />
                 <p className="text-[11px] text-gray-400 mt-1 leading-snug">
-                  ■ 소제목, &gt; 항목 : 설명, ★ 주의사항, 0,000원 가격은 자동으로 굵게 정리됩니다. 특정 단어만 강조하려면 드래그 후 [B 굵게]를 눌러주세요.
+                  [단어] 대괄호, ■ 소제목, &gt; 항목 : 설명, ★ 주의사항, 0,000원 가격은 자동으로 강조·정리됩니다. 특정 단어를 드래그 후 [B 굵게]를 눌러도 됩니다.
                 </p>
               </div>
               <div>
