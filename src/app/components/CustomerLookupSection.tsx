@@ -377,8 +377,29 @@ export default function CustomerLookupSection({
                                 </div>
 
                                 <div className="text-[12.5px] text-gray-600 bg-gray-50/70 px-3 py-2 rounded-xl space-y-1">
-                                  {d['보내는 분 - 상품명'] && (
-                                    <p><span className="font-bold text-gray-700 mr-1.5">품목명:</span>{d['보내는 분 - 상품명']}</p>
+                                  {(d['보내는 분 - 상품명'] || d['주문 상품 - 상품명']) && (
+                                    <p>
+                                      <span className="font-bold text-gray-700 mr-1.5">품목명:</span>
+                                      <span className="font-extrabold text-gray-900">
+                                        {d['보내는 분 - 상품명'] || d['주문 상품 - 상품명']}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {d['주문 상품 - 결제금액'] && (
+                                    <p>
+                                      <span className="font-bold text-gray-700 mr-1.5">결제금액:</span>
+                                      <span className="font-extrabold text-[#5B21B6]">
+                                        {d['주문 상품 - 결제금액']}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {d['주문 상품 - 결제확인'] && (
+                                    <p>
+                                      <span className="font-bold text-gray-700 mr-1.5">결제방식:</span>
+                                      <span className="font-semibold text-gray-800">
+                                        {d['주문 상품 - 결제확인']}
+                                      </span>
+                                    </p>
                                   )}
                                   <p>
                                     <span className="font-bold text-gray-700 mr-1.5">배송지:</span>

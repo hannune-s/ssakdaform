@@ -1,10 +1,20 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { Save, Plus, Trash2, User, Store, MapPin, Phone, Clock, CalendarX, Search, Globe, ExternalLink, ArrowUp, ArrowDown, Info } from 'lucide-react';
+import { Save, Plus, Trash2, User, Store, MapPin, Phone, Clock, CalendarX, Search, Globe, ExternalLink, ArrowUp, ArrowDown, Info, Package } from 'lucide-react';
 import DaumPostcode from 'react-daum-postcode';
 import { supabase } from '@/lib/supabase';
+import { parseNumericPrice, formatCommaNumber } from '@/lib/formUtils';
 import { getActiveStoreId, getLoggedInStore, setLoggedInStore } from '@/lib/storeSession';
+
+interface EditableDeliveryProduct {
+  id: number;
+  label: string;
+  subLabel: string;
+  unitLabel: string;
+  unitPrice: string;
+  twoPackPrice: string;
+}
 
 export default function SettingsPage() {
   const [accounts, setAccounts] = useState([{ bank: '', accountNumber: '', holder: '' }]);
@@ -23,6 +33,19 @@ export default function SettingsPage() {
     paymentLink: '',
     showDeliveryButton: true,
     showResumeButton: true
+  });
+  const [deliveryConfig, setDeliveryConfig] = useState<{
+    enabled: boolean;
+    shippingFee: string;
+    freeShippingMinAmount: string;
+    products: EditableDeliveryProduct[];
+  }>({
+    enabled: false,
+    shippingFee: '4000',
+    freeShippingMinAmount: '',
+    products: [
+      { id: 1, label: '', subLabel: '', unitLabel: '팩', unitPrice: '', twoPackPrice: '' }
+    ]
   });
   const [isPostcodeOpen, setIsPostcodeOpen] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -78,6 +101,33 @@ export default function SettingsPage() {
         showResumeButton: true
       };
       let loadedShopLinks: { title: string; url: string; subtitle?: string; visible?: boolean }[] = [];
+      let loadedDeliveryConfig: any = null;
+
+      const normalizeLoadedDeliveryCfg = (raw: any) => {
+        if (!raw || typeof raw !== 'object') return null;
+        const prods: EditableDeliveryProduct[] = Array.isArray(raw.products) && raw.products.length > 0
+          ? raw.products.map((p: any, idx: number) => ({
+              id: Number(p?.id) || Date.now() + idx,
+              label: String(p?.label || ''),
+              subLabel: String(p?.subLabel || p?.placeholder || ''),
+              unitLabel: String(p?.unitLabel || '팩') || '팩',
+              unitPrice: parseNumericPrice(p?.unitPrice) > 0 ? String(parseNumericPrice(p?.unitPrice)) : '',
+              twoPackPrice: parseNumericPrice(p?.twoPackPrice) > 0 ? String(parseNumericPrice(p?.twoPackPrice)) : ''
+            }))
+          : [{ id: 1, label: '', subLabel: '', unitLabel: '팩', unitPrice: '', twoPackPrice: '' }];
+        return {
+          enabled: Boolean(raw.enabled),
+          shippingFee:
+            raw.shippingFee !== undefined && raw.shippingFee !== null
+              ? String(parseNumericPrice(raw.shippingFee))
+              : '4000',
+          freeShippingMinAmount:
+            parseNumericPrice(raw.freeShippingMinAmount) > 0
+              ? String(parseNumericPrice(raw.freeShippingMinAmount))
+              : '',
+          products: prods
+        };
+      };
 
       // 1. DB에서 최신 매장 기본 정보 로드
       const { data: storeRow } = await supabase
@@ -119,10 +169,13 @@ export default function SettingsPage() {
           if (Array.isArray(parsed.shopLinks) && parsed.shopLinks.length > 0) {
             loadedShopLinks = parsed.shopLinks;
           }
+          if (parsed.deliveryConfig) {
+            loadedDeliveryConfig = normalizeLoadedDeliveryCfg(parsed.deliveryConfig);
+          }
         } catch (e) {}
       }
 
-      // 3. Supabase DB에 저장된 매장 확장 정보(영업시간, 휴무일, 쇼핑몰 링크) 로드
+      // 3. Supabase DB에 저장된 매장 확장 정보(영업시간, 휴무일, 쇼핑몰 링크, 택배 상품 설정) 로드
       const { data: metaRows } = await supabase
         .from('ssakdaform_responses')
         .select('*')
@@ -148,11 +201,17 @@ export default function SettingsPage() {
         if (Array.isArray(myMeta.data.shopLinks)) {
           loadedShopLinks = myMeta.data.shopLinks;
         }
+        if (myMeta.data.deliveryConfig) {
+          loadedDeliveryConfig = normalizeLoadedDeliveryCfg(myMeta.data.deliveryConfig);
+        }
       }
 
       setStoreInfo(initialStore);
       if (loadedShopLinks.length > 0) {
         setShopLinks(loadedShopLinks);
+      }
+      if (loadedDeliveryConfig) {
+        setDeliveryConfig(loadedDeliveryConfig);
       }
 
       // 4. 현재 로그인된 매장(store_id)의 계좌 목록 불러오기
@@ -228,6 +287,58 @@ export default function SettingsPage() {
     setStoreInfo({ ...storeInfo, [field]: value });
   };
 
+  const handleAddDeliveryProduct = () => {
+    if (deliveryConfig.products.length >= 10) {
+      alert('택배 고정 상품은 최대 10개까지 등록 가능합니다.');
+      return;
+    }
+    setDeliveryConfig(prev => ({
+      ...prev,
+      products: [
+        ...prev.products,
+        {
+          id: Date.now(),
+          label: '',
+          subLabel: '',
+          unitLabel: '팩',
+          unitPrice: '',
+          twoPackPrice: ''
+        }
+      ]
+    }));
+  };
+
+  const handleRemoveDeliveryProduct = (index: number) => {
+    setDeliveryConfig(prev => {
+      const next = prev.products.filter((_, i) => i !== index);
+      return {
+        ...prev,
+        products:
+          next.length > 0
+            ? next
+            : [{ id: Date.now(), label: '', subLabel: '', unitLabel: '팩', unitPrice: '', twoPackPrice: '' }]
+      };
+    });
+  };
+
+  const handleDeliveryProductChange = (
+    index: number,
+    field: keyof EditableDeliveryProduct,
+    value: string
+  ) => {
+    setDeliveryConfig(prev => {
+      const next = [...prev.products];
+      next[index] = {
+        ...next[index],
+        [field]:
+          field === 'unitPrice' || field === 'twoPackPrice'
+            ? value.replace(/[^\d]/g, '')
+            : value
+      };
+      return { ...prev, products: next };
+    });
+  };
+
   const handleSave = async () => {
     setIsSaved(false);
     const activeStoreId = resolveSettingsStoreId();
@@ -245,11 +356,38 @@ export default function SettingsPage() {
       }))
       .filter(l => l.url !== '');
 
+    const cleanedDeliveryProducts = deliveryConfig.products
+      .map((p, idx) => ({
+        id: Number(p.id) || idx + 1,
+        label: p.label.trim(),
+        subLabel: p.subLabel.trim(),
+        unitLabel: (p.unitLabel || '팩').trim() || '팩',
+        unitPrice: parseNumericPrice(p.unitPrice),
+        twoPackPrice: parseNumericPrice(p.twoPackPrice)
+      }))
+      .filter(p => p.label !== '' && p.unitPrice > 0);
+
+    if (deliveryConfig.enabled && cleanedDeliveryProducts.length === 0) {
+      alert('택배 고정 상품 자동계산을 켜셨습니다. 최소 1개 이상의 상품명과 1개 가격을 입력해 주세요.');
+      return;
+    }
+
+    const normalizedDeliveryConfig = {
+      enabled: Boolean(deliveryConfig.enabled) && cleanedDeliveryProducts.length > 0,
+      shippingFee:
+        deliveryConfig.shippingFee.trim() === ''
+          ? 0
+          : parseNumericPrice(deliveryConfig.shippingFee),
+      freeShippingMinAmount: parseNumericPrice(deliveryConfig.freeShippingMinAmount),
+      products: cleanedDeliveryProducts
+    };
+
     const payloadToSave = {
       ...storeInfo,
       address: combinedAddress,
       addressDetail: '',
-      shopLinks: validShopLinks
+      shopLinks: validShopLinks,
+      deliveryConfig: normalizedDeliveryConfig
     };
     setStoreInfo(payloadToSave);
     
@@ -296,13 +434,15 @@ export default function SettingsPage() {
 
       const existingMeta = (existingMetaRows || []).find((r: any) => r.data?.storeId === activeStoreId);
       const metaData = {
+        ...(existingMeta?.data || {}),
         storeId: activeStoreId,
         hours: payloadToSave.hours || '',
         closedDays: payloadToSave.closedDays || '',
         extraNotice: payloadToSave.extraNotice || '',
         shopLinks: validShopLinks,
         showDeliveryButton: payloadToSave.showDeliveryButton !== false,
-        showResumeButton: payloadToSave.showResumeButton !== false
+        showResumeButton: payloadToSave.showResumeButton !== false,
+        deliveryConfig: normalizedDeliveryConfig
       };
 
       if (existingMeta) {
@@ -762,6 +902,232 @@ export default function SettingsPage() {
             className="flex items-center gap-2 px-6 py-2.5 bg-[#5B21B6] text-white rounded-lg hover:bg-[#4C1D95] transition-colors font-semibold shadow-sm"
           >
             {isSaved ? <span className="flex items-center gap-2"><div className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center">✓</div>저장됨</span> : <><Save className="w-4 h-4" />저장하기</>}
+          </button>
+        </div>
+      </div>
+
+      {/* 4. 택배 접수 전용 상품 & 택배비 설정 */}
+      <div id="delivery-config" className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mb-6">
+        <div className="p-6 md:p-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+                <Package className="w-5 h-5 text-[#5B21B6]" />
+                택배 접수 상품 · 택배비 설정
+              </h2>
+              <p className="text-sm text-gray-500 mt-1">
+                켜두시면 [간편한 택배 접수] 화면에서 손님이 상품명을 직접 쓰는 대신, 등록된 상품의 수량만 고르면 묶음 할인가와 택배비가 자동 계산됩니다.
+              </p>
+            </div>
+            <label
+              className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl border-2 cursor-pointer select-none shrink-0 transition-all ${
+                deliveryConfig.enabled
+                  ? 'bg-purple-50 border-[#5B21B6] text-[#3B0764]'
+                  : 'bg-gray-50 border-gray-200 text-gray-600'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={deliveryConfig.enabled}
+                onChange={e =>
+                  setDeliveryConfig(prev => ({ ...prev, enabled: e.target.checked }))
+                }
+                className="w-5 h-5 rounded accent-[#5B21B6] cursor-pointer"
+              />
+              <span className="text-xs sm:text-sm font-extrabold">
+                {deliveryConfig.enabled ? '고정 상품 & 금액 자동계산 사용 중' : '사용 안 함 (손님이 상품명 직접 입력)'}
+              </span>
+            </label>
+          </div>
+
+          <div className={`space-y-5 transition-opacity ${deliveryConfig.enabled ? 'opacity-100' : 'opacity-60'}`}>
+            {/* 택배비 / 무료배송 기준 */}
+            <div className="p-4 rounded-2xl bg-purple-50/50 border border-purple-200/80 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-extrabold text-purple-950 mb-1.5">
+                  기본 택배비 (원)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={
+                    deliveryConfig.shippingFee === '0'
+                      ? '0'
+                      : formatCommaNumber(deliveryConfig.shippingFee)
+                  }
+                  onChange={e => {
+                    const digits = e.target.value.replace(/[^\d]/g, '');
+                    setDeliveryConfig(prev => ({ ...prev, shippingFee: digits }));
+                  }}
+                  placeholder="예) 4,000 (0 입력 시 택배비 합산 안 함)"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-purple-200 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-sm font-bold text-gray-900"
+                />
+                <p className="text-[11px] text-purple-800/80 mt-1">
+                  우체국·아이스박스 등 1회 발송 택배비를 입력하세요. (0 입력 시 상품 금액만 계산)
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-purple-950 mb-1.5">
+                  무료배송 기준 상품금액 (선택사항)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formatCommaNumber(deliveryConfig.freeShippingMinAmount)}
+                  onChange={e => {
+                    const digits = e.target.value.replace(/[^\d]/g, '');
+                    setDeliveryConfig(prev => ({ ...prev, freeShippingMinAmount: digits }));
+                  }}
+                  placeholder="비워두면 항상 기본 택배비 부과 (예: 50,000)"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-purple-200 bg-white focus:outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600 text-sm font-bold text-gray-900"
+                />
+                <p className="text-[11px] text-purple-800/80 mt-1">
+                  비워두거나 0원이면 수량과 관계없이 기본 택배비가 합산됩니다.
+                </p>
+              </div>
+            </div>
+
+            {/* 택배 상품 목록 */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  택배 발송 가능 상품 목록 ({deliveryConfig.products.length}개)
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleAddDeliveryProduct}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg text-xs font-bold transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  상품 추가
+                </button>
+              </div>
+
+              {deliveryConfig.products.map((prod, index) => (
+                <div
+                  key={prod.id || index}
+                  className="p-4 border border-gray-200 rounded-xl bg-gray-50/60 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#5B21B6]">
+                      택배 상품 {index + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDeliveryProduct(index)}
+                      className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                      title="상품 삭제"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        상품명 <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={prod.label}
+                        onChange={e =>
+                          handleDeliveryProductChange(index, 'label', e.target.value)
+                        }
+                        placeholder="예) 한우 육수곰탕"
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 text-xs sm:text-sm font-bold"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        용량·부가 표기 (선택)
+                      </label>
+                      <input
+                        type="text"
+                        value={prod.subLabel}
+                        onChange={e =>
+                          handleDeliveryProductChange(index, 'subLabel', e.target.value)
+                        }
+                        placeholder="예) 800g 또는 1kg"
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 text-xs sm:text-sm"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        수량 단위
+                      </label>
+                      <input
+                        type="text"
+                        value={prod.unitLabel}
+                        onChange={e =>
+                          handleDeliveryProductChange(index, 'unitLabel', e.target.value)
+                        }
+                        placeholder="예) 팩, 개"
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 text-xs sm:text-sm text-center font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        1개(단품) 정상가 (원) <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatCommaNumber(prod.unitPrice)}
+                        onChange={e =>
+                          handleDeliveryProductChange(index, 'unitPrice', e.target.value)
+                        }
+                        placeholder="예) 4,900"
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 text-xs sm:text-sm font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                        2개 묶음 할인가 (선택 — 합계 2개 이상 시 자동 적용)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatCommaNumber(prod.twoPackPrice)}
+                        onChange={e =>
+                          handleDeliveryProductChange(index, 'twoPackPrice', e.target.value)
+                        }
+                        placeholder="예) 9,000 (할인 없으면 비워두세요)"
+                        className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white focus:outline-none focus:border-purple-600 text-xs sm:text-sm font-bold text-[#5B21B6]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end">
+          <button
+            onClick={handleSave}
+            disabled={isLoading}
+            className="flex items-center gap-2 px-6 py-2.5 bg-[#5B21B6] text-white rounded-lg hover:bg-[#4C1D95] transition-colors font-semibold shadow-sm"
+          >
+            {isSaved ? (
+              <span className="flex items-center gap-2">
+                <div className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center">
+                  ✓
+                </div>
+                저장됨
+              </span>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                저장하기
+              </>
+            )}
           </button>
         </div>
       </div>

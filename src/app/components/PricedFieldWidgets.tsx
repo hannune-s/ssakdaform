@@ -14,12 +14,14 @@ export function PricedQuantityControl({
   field,
   qty,
   isBulkApplied,
-  onChangeQty
+  onChangeQty,
+  includeHiddenInput = true
 }: {
   field: PricedFieldLike & { placeholder?: string };
   qty: number;
   isBulkApplied: boolean;
   onChangeQty: (nextQty: number) => void;
+  includeHiddenInput?: boolean;
 }) {
   const singlePrice = parseNumericPrice(field.unitPrice);
   const pairPrice = parseNumericPrice(field.twoPackPrice);
@@ -36,11 +38,13 @@ export function PricedQuantityControl({
           : 'bg-white border-gray-300 shadow-2xs'
       }`}
     >
-      <input
-        type="hidden"
-        name={field.label || `item-${field.id}`}
-        value={qty > 0 ? `${qty}${unit} (${subtotal.toLocaleString('ko-KR')}원)` : `0${unit}`}
-      />
+      {includeHiddenInput && (
+        <input
+          type="hidden"
+          name={field.label || `item-${field.id}`}
+          value={qty > 0 ? `${qty}${unit} (${subtotal.toLocaleString('ko-KR')}원)` : `0${unit}`}
+        />
+      )}
 
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">

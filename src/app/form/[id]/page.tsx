@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import DaumPostcode from 'react-daum-postcode';
 import { CreditCard, Copy, CheckCircle2, Store, MapPin, Phone, Clock, CalendarX, ChevronDown, ChevronUp, User, Camera, Paperclip, X, FileCheck, ShoppingBag, ExternalLink, Plus, Trash2, UserCheck, ChevronRight, Info, Package } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
+  PricedFieldLike,
   getSmartPlaceholder,
   parseNumericPrice,
   getEffectiveUnitLabel,
@@ -69,7 +70,9 @@ export default function CustomerFormPage({
   const [deliveryItems, setDeliveryItems] = useState<{ name: string; qty: string }[]>([
     { name: '', qty: '1' }
   ]);
+  const [deliveryProductQuantities, setDeliveryProductQuantities] = useState<Record<number, number>>({});
   const [deliveryPaymentType, setDeliveryPaymentType] = useState<'card_done' | 'bank_transfer'>('card_done');
+  const deliveryPaymentTouchedRef = useRef(false);
   const [deliveryDepositor, setDeliveryDepositor] = useState('');
 
   const handleDeliveryItemChange = (index: number, field: 'name' | 'qty', value: string) => {
@@ -271,7 +274,8 @@ export default function CustomerFormPage({
             paymentLink: parsed.paymentLink || resolvedInfo?.paymentLink || '',
             shopLinks: Array.isArray(parsed.shopLinks) ? parsed.shopLinks : [],
             showDeliveryButton: parsed.showDeliveryButton !== false,
-            showResumeButton: parsed.showResumeButton !== false
+            showResumeButton: parsed.showResumeButton !== false,
+            deliveryConfig: parsed.deliveryConfig || resolvedInfo?.deliveryConfig || null
           };
         } catch (e) {}
       }
@@ -300,8 +304,23 @@ export default function CustomerFormPage({
           showResumeButton:
             storeMeta.data.showResumeButton !== undefined
               ? Boolean(storeMeta.data.showResumeButton)
-              : resolvedInfo?.showResumeButton !== false
+              : resolvedInfo?.showResumeButton !== false,
+          deliveryConfig:
+            storeMeta.data.deliveryConfig !== undefined
+              ? storeMeta.data.deliveryConfig
+              : (resolvedInfo?.deliveryConfig || null)
         };
+      }
+
+      if (
+        id === 'delivery-preset' &&
+        resolvedInfo?.deliveryConfig?.enabled &&
+        Array.isArray(resolvedInfo?.deliveryConfig?.products) &&
+        resolvedInfo.deliveryConfig.products.some(
+          (p: any) => String(p?.label || '').trim() !== '' && parseNumericPrice(p?.unitPrice) > 0
+        )
+      ) {
+        setDeliveryPaymentType(prev => (deliveryPaymentTouchedRef.current ? prev : 'bank_transfer'));
       }
 
       if (!resolvedInfo) {
@@ -564,44 +583,126 @@ export default function CustomerFormPage({
           : `${priceSummary.finalTotal.toLocaleString('ko-KR')}원 (총 ${priceSummary.totalQty}${unitStr})`;
     }
 
-    // 간편 택배 접수 (delivery-preset)인 경우: 상품명, 수량, 결제확인/입금자명 병합
+    // 간편 택배 접수 (delivery-preset)인 경우: 상품명, 수량, 결제금액, 결제확인/입금자명 병합
     if (id === 'delivery-preset') {
-      const validItems = deliveryItems
-        .map(it => ({ name: it.name.trim(), qty: (it.qty || '1').trim() }))
-        .filter(it => it.name !== '');
+      const rawDeliveryCfg = storeInfo?.deliveryConfig;
+      const fixedProducts: (PricedFieldLike & { subLabel?: string })[] =
+        rawDeliveryCfg?.enabled && Array.isArray(rawDeliveryCfg?.products)
+          ? rawDeliveryCfg.products
+              .filter(
+                (p: any) =>
+                  String(p?.label || '').trim() !== '' && parseNumericPrice(p?.unitPrice) > 0
+              )
+              .map((p: any, idx: number) => ({
+                id: Number(p.id) || idx + 1,
+                label: String(p.label).trim(),
+                subLabel: String(p.subLabel || p.placeholder || '').trim(),
+                unitLabel: String(p.unitLabel || '팩').trim() || '팩',
+                unitPrice: parseNumericPrice(p.unitPrice),
+                twoPackPrice: parseNumericPrice(p.twoPackPrice)
+              }))
+          : [];
 
-      if (validItems.length === 0) {
-        alert('주문(발송)하실 상품명을 입력해 주세요.');
-        return;
-      }
+      if (fixedProducts.length > 0) {
+        const fixedSummary = calculatePricedFieldsSummary(
+          fixedProducts,
+          deliveryProductQuantities
+        );
+        if (fixedSummary.totalQty <= 0) {
+          alert('주문(발송)하실 상품 수량을 최소 1개 이상 선택해 주세요.');
+          return;
+        }
+        if (deliveryPaymentType === 'bank_transfer' && !deliveryDepositor.trim()) {
+          alert('계좌이체를 선택하셨습니다. 입금자명을 입력해 주세요.');
+          return;
+        }
 
-      if (deliveryPaymentType === 'bank_transfer' && !deliveryDepositor.trim()) {
-        alert('계좌이체를 선택하셨습니다. 입금자명을 입력해 주세요.');
-        return;
-      }
+        const pickedProducts = fixedProducts
+          .map(p => ({
+            name: String(p.label || '상품'),
+            qtyNum: Math.max(0, deliveryProductQuantities[p.id] || 0),
+            unit: getEffectiveUnitLabel(p)
+          }))
+          .filter(p => p.qtyNum > 0);
 
-      const formattedProductList =
-        validItems.length === 1
-          ? validItems[0].name
-          : validItems.map(it => `${it.name}(${it.qty})`).join(', ');
-      const totalQtySummary =
-        validItems.length === 1
-          ? validItems[0].qty
-          : validItems.map(it => `${it.qty}`).join(', ');
+        const configuredShippingFee = parseNumericPrice(rawDeliveryCfg?.shippingFee);
+        const freeShippingMinAmount = parseNumericPrice(rawDeliveryCfg?.freeShippingMinAmount);
+        const isFreeShipping =
+          freeShippingMinAmount > 0 && fixedSummary.finalTotal >= freeShippingMinAmount;
+        const appliedShippingFee = isFreeShipping ? 0 : configuredShippingFee;
+        const grandTotal = fixedSummary.finalTotal + appliedShippingFee;
 
-      // 기존 송장 엑셀 및 리스트 완벽 호환 + 상세 정보 저장
-      dataObj['주문 상품 - 상품명'] = formattedProductList;
-      dataObj['주문 상품 - 수량'] = totalQtySummary;
-      dataObj['보내는 분 - 상품명'] =
-        validItems.length === 1
-          ? `${validItems[0].name} (${validItems[0].qty})`
-          : formattedProductList;
-      dataObj['주문 상품 - 결제확인'] =
-        deliveryPaymentType === 'card_done'
-          ? '매장 결제 완료 (카드/현금)'
-          : `계좌이체 (입금자: ${deliveryDepositor.trim()})`;
-      if (deliveryPaymentType === 'bank_transfer') {
-        dataObj['주문 상품 - 입금자명'] = deliveryDepositor.trim();
+        const formattedProductList =
+          pickedProducts.length === 1
+            ? pickedProducts[0].name
+            : pickedProducts.map(p => `${p.name} ${p.qtyNum}${p.unit}`).join(', ');
+        const totalQtySummary =
+          pickedProducts.length === 1
+            ? `${pickedProducts[0].qtyNum}${pickedProducts[0].unit}`
+            : `총 ${fixedSummary.totalQty}${pickedProducts[0].unit}`;
+        const senderProductSummary =
+          pickedProducts.length === 1
+            ? `${pickedProducts[0].name} ${pickedProducts[0].qtyNum}${pickedProducts[0].unit}`
+            : `${formattedProductList} (${totalQtySummary})`;
+
+        let paymentAmountSummary = `${grandTotal.toLocaleString('ko-KR')}원`;
+        if (configuredShippingFee > 0) {
+          paymentAmountSummary = isFreeShipping
+            ? `${grandTotal.toLocaleString('ko-KR')}원 (상품 ${fixedSummary.finalTotal.toLocaleString('ko-KR')}원 · 무료배송)`
+            : `${grandTotal.toLocaleString('ko-KR')}원 (상품 ${fixedSummary.finalTotal.toLocaleString('ko-KR')}원 + 택배비 ${appliedShippingFee.toLocaleString('ko-KR')}원)`;
+        } else if (fixedSummary.savedAmount > 0) {
+          paymentAmountSummary = `${grandTotal.toLocaleString('ko-KR')}원 (묶음할인 적용)`;
+        }
+
+        dataObj['주문 상품 - 상품명'] = formattedProductList;
+        dataObj['주문 상품 - 수량'] = totalQtySummary;
+        dataObj['주문 상품 - 결제금액'] = paymentAmountSummary;
+        dataObj['보내는 분 - 상품명'] = senderProductSummary;
+        dataObj['주문 상품 - 결제확인'] =
+          deliveryPaymentType === 'card_done'
+            ? '매장 결제 완료 (카드/현금)'
+            : `계좌이체 (입금자: ${deliveryDepositor.trim()})`;
+        if (deliveryPaymentType === 'bank_transfer') {
+          dataObj['주문 상품 - 입금자명'] = deliveryDepositor.trim();
+        }
+      } else {
+        const validItems = deliveryItems
+          .map(it => ({ name: it.name.trim(), qty: (it.qty || '1').trim() }))
+          .filter(it => it.name !== '');
+
+        if (validItems.length === 0) {
+          alert('주문(발송)하실 상품명을 입력해 주세요.');
+          return;
+        }
+
+        if (deliveryPaymentType === 'bank_transfer' && !deliveryDepositor.trim()) {
+          alert('계좌이체를 선택하셨습니다. 입금자명을 입력해 주세요.');
+          return;
+        }
+
+        const formattedProductList =
+          validItems.length === 1
+            ? validItems[0].name
+            : validItems.map(it => `${it.name}(${it.qty})`).join(', ');
+        const totalQtySummary =
+          validItems.length === 1
+            ? validItems[0].qty
+            : validItems.map(it => `${it.qty}`).join(', ');
+
+        // 기존 송장 엑셀 및 리스트 완벽 호환 + 상세 정보 저장
+        dataObj['주문 상품 - 상품명'] = formattedProductList;
+        dataObj['주문 상품 - 수량'] = totalQtySummary;
+        dataObj['보내는 분 - 상품명'] =
+          validItems.length === 1
+            ? `${validItems[0].name} (${validItems[0].qty})`
+            : formattedProductList;
+        dataObj['주문 상품 - 결제확인'] =
+          deliveryPaymentType === 'card_done'
+            ? '매장 결제 완료 (카드/현금)'
+            : `계좌이체 (입금자: ${deliveryDepositor.trim()})`;
+        if (deliveryPaymentType === 'bank_transfer') {
+          dataObj['주문 상품 - 입금자명'] = deliveryDepositor.trim();
+        }
       }
     }
 
@@ -1072,6 +1173,52 @@ export default function CustomerFormPage({
                 );
               };
 
+              const rawDeliveryCfg = storeInfo?.deliveryConfig;
+              const configuredDeliveryProducts: (PricedFieldLike & { subLabel?: string })[] =
+                id === 'delivery-preset' &&
+                rawDeliveryCfg?.enabled &&
+                Array.isArray(rawDeliveryCfg?.products)
+                  ? rawDeliveryCfg.products
+                      .filter(
+                        (p: any) =>
+                          String(p?.label || '').trim() !== '' &&
+                          parseNumericPrice(p?.unitPrice) > 0
+                      )
+                      .map((p: any, idx: number) => ({
+                        id: Number(p.id) || idx + 1,
+                        label: String(p.label).trim(),
+                        subLabel: String(p.subLabel || p.placeholder || '').trim(),
+                        unitLabel: String(p.unitLabel || '팩').trim() || '팩',
+                        unitPrice: parseNumericPrice(p.unitPrice),
+                        twoPackPrice: parseNumericPrice(p.twoPackPrice)
+                      }))
+                  : [];
+              const useFixedDeliveryProducts =
+                id === 'delivery-preset' && configuredDeliveryProducts.length > 0;
+              const deliveryItemsSummary = calculatePricedFieldsSummary(
+                configuredDeliveryProducts,
+                deliveryProductQuantities
+              );
+              const configuredShippingFee = parseNumericPrice(rawDeliveryCfg?.shippingFee);
+              const freeShippingMinAmount = parseNumericPrice(
+                rawDeliveryCfg?.freeShippingMinAmount
+              );
+              const isDeliveryFreeShipping =
+                deliveryItemsSummary.totalQty > 0 &&
+                freeShippingMinAmount > 0 &&
+                deliveryItemsSummary.finalTotal >= freeShippingMinAmount;
+              const appliedDeliveryShippingFee =
+                deliveryItemsSummary.totalQty > 0
+                  ? isDeliveryFreeShipping
+                    ? 0
+                    : configuredShippingFee
+                  : 0;
+              const deliveryGrandTotal =
+                deliveryItemsSummary.finalTotal + appliedDeliveryShippingFee;
+              const hasDeliveryBulkRule = configuredDeliveryProducts.some(
+                p => parseNumericPrice(p.twoPackPrice) > 0
+              );
+
               return (
                 <div className="space-y-5">
                   {/* 간편 택배 접수 전용: 보내는 분 위쪽 [주문 상품 및 결제 확인] 섹션 */}
@@ -1082,7 +1229,7 @@ export default function CustomerFormPage({
                           <span className="w-2 h-6 bg-[#5B21B6] rounded-full inline-block"></span>
                           주문 상품 및 결제 확인
                         </h3>
-                        {deliveryItems.length < 5 && (
+                        {!useFixedDeliveryProducts && deliveryItems.length < 5 && (
                           <button
                             type="button"
                             onClick={handleAddDeliveryItem}
@@ -1094,55 +1241,227 @@ export default function CustomerFormPage({
                         )}
                       </div>
 
-                      {/* 1. 상품명 + 수량 입력 줄 */}
-                      <div className="space-y-2.5">
-                        {deliveryItems.map((item, idx) => (
-                          <div key={idx} className="flex items-end gap-2">
-                            <div className="flex-1 min-w-0">
-                              {idx === 0 && (
-                                <label className="block text-[13px] font-bold text-[#3B0764] mb-1.5">
-                                  상품명 <span className="text-red-500">*</span>
-                                </label>
-                              )}
-                              <input
-                                type="text"
-                                required={idx === 0}
-                                value={item.name}
-                                onChange={e => handleDeliveryItemChange(idx, 'name', e.target.value)}
-                                placeholder="예: 한우 선물세트 1호"
-                                className="w-full px-3.5 py-2.5 text-[14px] rounded-xl border border-purple-200 bg-white focus:outline-none focus:border-[#5B21B6] focus:ring-1 focus:ring-[#5B21B6] text-gray-900 placeholder-gray-400 shadow-xs"
+                      {/* 1. 고정 상품 수량 선택 + 자동 금액 계산 vs 일반 상품명 자유입력 */}
+                      {useFixedDeliveryProducts ? (
+                        <div className="space-y-3">
+                          {configuredDeliveryProducts.map(prod => (
+                            <div key={prod.id}>
+                              <label className="block text-[13.5px] font-extrabold text-[#3B0764] mb-1.5 flex items-center gap-1.5">
+                                <span>{prod.label}</span>
+                                {prod.subLabel && (
+                                  <span className="text-[12px] font-bold text-[#6D28D9]">
+                                    ({prod.subLabel})
+                                  </span>
+                                )}
+                              </label>
+                              <PricedQuantityControl
+                                field={prod}
+                                qty={deliveryProductQuantities[prod.id] || 0}
+                                isBulkApplied={deliveryItemsSummary.isBulkApplied}
+                                includeHiddenInput={false}
+                                onChangeQty={nextQty =>
+                                  setDeliveryProductQuantities(prev => ({
+                                    ...prev,
+                                    [prod.id]: nextQty
+                                  }))
+                                }
                               />
                             </div>
+                          ))}
 
-                            <div className="w-24 sm:w-28 shrink-0">
-                              {idx === 0 && (
-                                <label className="block text-[13px] font-bold text-[#3B0764] mb-1.5">
-                                  수량 <span className="text-red-500">*</span>
-                                </label>
-                              )}
-                              <input
-                                type="text"
-                                required={idx === 0}
-                                value={item.qty}
-                                onChange={e => handleDeliveryItemChange(idx, 'qty', e.target.value)}
-                                placeholder="예: 1개"
-                                className="w-full px-3 py-2.5 text-[14px] rounded-xl border border-purple-200 bg-white focus:outline-none focus:border-[#5B21B6] focus:ring-1 focus:ring-[#5B21B6] text-gray-900 text-center font-bold placeholder-gray-400 shadow-xs"
-                              />
-                            </div>
+                          {/* 택배 주문 금액 자동계산 박스 */}
+                          <div className="rounded-2xl border-2 border-[#C4B5FD] bg-gradient-to-r from-[#FAF7FF] via-[#F6F0FF] to-[#EFE7FF] p-4 shadow-xs">
+                            {deliveryItemsSummary.totalQty === 0 ? (
+                              <div className="text-center py-0.5">
+                                <p className="text-[13px] font-extrabold text-[#4C1D95]">
+                                  수량을 선택하시면 결제(입금)하실 금액이 자동 계산됩니다
+                                </p>
+                                {hasDeliveryBulkRule && (
+                                  <p className="text-[11.5px] font-semibold text-[#6D28D9]/85 mt-0.5">
+                                    종류 상관없이 합계 2{getEffectiveUnitLabel(configuredDeliveryProducts[0])} 이상 선택 시 묶음 할인가가 자동 적용됩니다.
+                                  </p>
+                                )}
+                                {configuredShippingFee > 0 && (
+                                  <p className="text-[11.5px] font-bold text-purple-800/80 mt-0.5">
+                                    택배비 {configuredShippingFee.toLocaleString('ko-KR')}원
+                                    {freeShippingMinAmount > 0
+                                      ? ` (상품 ${freeShippingMinAmount.toLocaleString('ko-KR')}원 이상 무료배송)`
+                                      : ' 포함 자동 합산'}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="text-[12px] font-bold text-[#4C1D95] break-keep">
+                                    {deliveryItemsSummary.pickedLines.join(' + ')} (총{' '}
+                                    {deliveryItemsSummary.totalQty}
+                                    {getEffectiveUnitLabel(configuredDeliveryProducts[0])})
+                                  </span>
+                                  {deliveryItemsSummary.savedAmount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-extrabold">
+                                      -{deliveryItemsSummary.savedAmount.toLocaleString('ko-KR')}원 할인 적용
+                                    </span>
+                                  )}
+                                </div>
 
-                            {deliveryItems.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveDeliveryItem(idx)}
-                                className="p-2.5 mb-0.5 rounded-xl bg-white border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 transition-colors shrink-0"
-                                title="상품 삭제"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                                {configuredShippingFee > 0 && (
+                                  <div className="pt-1.5 border-t border-purple-200/70 space-y-1 text-[12.5px]">
+                                    <div className="flex items-center justify-between text-gray-700">
+                                      <span className="font-bold">상품 금액</span>
+                                      <span className="font-extrabold text-gray-900">
+                                        {deliveryItemsSummary.savedAmount > 0 && (
+                                          <span className="text-[11.5px] text-gray-400 line-through mr-1.5 font-semibold">
+                                            {deliveryItemsSummary.originalTotal.toLocaleString('ko-KR')}원
+                                          </span>
+                                        )}
+                                        {deliveryItemsSummary.finalTotal.toLocaleString('ko-KR')}원
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-gray-700">
+                                      <span className="font-bold">택배비</span>
+                                      {isDeliveryFreeShipping ? (
+                                        <span className="font-extrabold text-emerald-700">
+                                          <span className="text-[11.5px] text-gray-400 line-through mr-1.5 font-semibold">
+                                            {configuredShippingFee.toLocaleString('ko-KR')}원
+                                          </span>
+                                          무료배송
+                                        </span>
+                                      ) : (
+                                        <span className="font-extrabold text-gray-900">
+                                          +{appliedDeliveryShippingFee.toLocaleString('ko-KR')}원
+                                        </span>
+                                      )}
+                                    </div>
+                                    {!isDeliveryFreeShipping &&
+                                      freeShippingMinAmount > 0 &&
+                                      freeShippingMinAmount > deliveryItemsSummary.finalTotal && (
+                                        <p className="text-[11px] font-bold text-[#6D28D9] text-right">
+                                          상품{' '}
+                                          {(
+                                            freeShippingMinAmount - deliveryItemsSummary.finalTotal
+                                          ).toLocaleString('ko-KR')}
+                                          원 더 담으시면 무료배송!
+                                        </p>
+                                      )}
+                                  </div>
+                                )}
+
+                                <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-purple-200/80">
+                                  <span className="text-[14px] font-extrabold text-gray-900">
+                                    {deliveryPaymentType === 'bank_transfer'
+                                      ? '총 입금하실 금액'
+                                      : '총 결제 금액'}
+                                  </span>
+                                  <div className="text-right">
+                                    {configuredShippingFee === 0 &&
+                                      deliveryItemsSummary.savedAmount > 0 && (
+                                        <span className="text-[12px] font-bold text-gray-400 line-through mr-2">
+                                          {deliveryItemsSummary.originalTotal.toLocaleString('ko-KR')}원
+                                        </span>
+                                      )}
+                                    <span className="text-[21px] sm:text-[23px] font-black text-[#4C1D95] tracking-tight">
+                                      {deliveryGrandTotal.toLocaleString('ko-KR')}원
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* 계좌이체 선택 & 수량 1개 이상 선택 시 바로 복사 가능한 계좌 안내 */}
+                                {deliveryPaymentType === 'bank_transfer' &&
+                                  Array.isArray(accounts) &&
+                                  accounts.length > 0 && (
+                                    <div className="pt-2 border-t border-purple-200/70 space-y-1.5">
+                                      {accounts.map((acc, idx) => (
+                                        <div
+                                          key={idx}
+                                          className="flex items-center justify-between gap-2 bg-white/95 border border-purple-200/80 rounded-xl px-3 py-2"
+                                        >
+                                          <div className="min-w-0 flex items-center gap-1.5 flex-wrap text-[12px]">
+                                            <span className="font-extrabold text-[#5B21B6]">
+                                              {acc.bank}
+                                            </span>
+                                            <span className="font-mono font-bold text-gray-900 text-[13.5px]">
+                                              {acc.accountNumber}
+                                            </span>
+                                            <span className="text-gray-500 font-medium">
+                                              ({acc.holder})
+                                            </span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyAccount(acc.accountNumber)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#5B21B6] hover:bg-[#4C1D95] text-white text-[11.5px] font-extrabold shrink-0 transition-colors active:scale-95"
+                                          >
+                                            {copiedAccount === acc.accountNumber ? (
+                                              <>
+                                                <CheckCircle2 className="w-3.5 h-3.5 text-amber-300" />
+                                                <span>복사됨</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Copy className="w-3.5 h-3.5" />
+                                                <span>계좌복사</span>
+                                              </>
+                                            )}
+                                          </button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                              </div>
                             )}
                           </div>
-                        ))}
-                      </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {deliveryItems.map((item, idx) => (
+                            <div key={idx} className="flex items-end gap-2">
+                              <div className="flex-1 min-w-0">
+                                {idx === 0 && (
+                                  <label className="block text-[13px] font-bold text-[#3B0764] mb-1.5">
+                                    상품명 <span className="text-red-500">*</span>
+                                  </label>
+                                )}
+                                <input
+                                  type="text"
+                                  required={idx === 0}
+                                  value={item.name}
+                                  onChange={e => handleDeliveryItemChange(idx, 'name', e.target.value)}
+                                  placeholder="예: 한우 선물세트 1호"
+                                  className="w-full px-3.5 py-2.5 text-[14px] rounded-xl border border-purple-200 bg-white focus:outline-none focus:border-[#5B21B6] focus:ring-1 focus:ring-[#5B21B6] text-gray-900 placeholder-gray-400 shadow-xs"
+                                />
+                              </div>
+
+                              <div className="w-24 sm:w-28 shrink-0">
+                                {idx === 0 && (
+                                  <label className="block text-[13px] font-bold text-[#3B0764] mb-1.5">
+                                    수량 <span className="text-red-500">*</span>
+                                  </label>
+                                )}
+                                <input
+                                  type="text"
+                                  required={idx === 0}
+                                  value={item.qty}
+                                  onChange={e => handleDeliveryItemChange(idx, 'qty', e.target.value)}
+                                  placeholder="예: 1개"
+                                  className="w-full px-3 py-2.5 text-[14px] rounded-xl border border-purple-200 bg-white focus:outline-none focus:border-[#5B21B6] focus:ring-1 focus:ring-[#5B21B6] text-gray-900 text-center font-bold placeholder-gray-400 shadow-xs"
+                                />
+                              </div>
+
+                              {deliveryItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveDeliveryItem(idx)}
+                                  className="p-2.5 mb-0.5 rounded-xl bg-white border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 transition-colors shrink-0"
+                                  title="상품 삭제"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {/* 2. 결제 방식 선택 (매장 결제 완료 vs 계좌이체/입금자명) */}
                       <div className="pt-2 border-t border-purple-200/70">
@@ -1152,33 +1471,10 @@ export default function CustomerFormPage({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => setDeliveryPaymentType('card_done')}
-                            className={`py-3 px-3 rounded-xl border-2 text-left transition-all flex flex-col justify-center ${
-                              deliveryPaymentType === 'card_done'
-                                ? 'bg-[#5B21B6] border-[#5B21B6] text-white shadow-sm'
-                                : 'bg-white border-purple-200 text-gray-700 hover:bg-purple-50/50'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-[13px] sm:text-[13.5px] font-black break-keep">
-                                💳 매장 결제 완료
-                              </span>
-                              {deliveryPaymentType === 'card_done' && (
-                                <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
-                              )}
-                            </div>
-                            <span
-                              className={`text-[11px] mt-0.5 font-semibold break-keep ${
-                                deliveryPaymentType === 'card_done' ? 'text-purple-100' : 'text-gray-400'
-                              }`}
-                            >
-                              카드·현금 결제 완료 고객
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setDeliveryPaymentType('bank_transfer')}
+                            onClick={() => {
+                              deliveryPaymentTouchedRef.current = true;
+                              setDeliveryPaymentType('bank_transfer');
+                            }}
                             className={`py-3 px-3 rounded-xl border-2 text-left transition-all flex flex-col justify-center ${
                               deliveryPaymentType === 'bank_transfer'
                                 ? 'bg-[#5B21B6] border-[#5B21B6] text-white shadow-sm'
@@ -1199,6 +1495,35 @@ export default function CustomerFormPage({
                               }`}
                             >
                               입금자명 입력
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deliveryPaymentTouchedRef.current = true;
+                              setDeliveryPaymentType('card_done');
+                            }}
+                            className={`py-3 px-3 rounded-xl border-2 text-left transition-all flex flex-col justify-center ${
+                              deliveryPaymentType === 'card_done'
+                                ? 'bg-[#5B21B6] border-[#5B21B6] text-white shadow-sm'
+                                : 'bg-white border-purple-200 text-gray-700 hover:bg-purple-50/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[13px] sm:text-[13.5px] font-black break-keep">
+                                💳 매장 결제 완료
+                              </span>
+                              {deliveryPaymentType === 'card_done' && (
+                                <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
+                              )}
+                            </div>
+                            <span
+                              className={`text-[11px] mt-0.5 font-semibold break-keep ${
+                                deliveryPaymentType === 'card_done' ? 'text-purple-100' : 'text-gray-400'
+                              }`}
+                            >
+                              카드·현금 결제 완료 고객
                             </span>
                           </button>
                         </div>

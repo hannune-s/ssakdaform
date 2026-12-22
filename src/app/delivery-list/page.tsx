@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Package, X, Printer, CheckCircle, Download, Copy, Check, ExternalLink } from 'lucide-react';
+import Link from 'next/link';
+import { Package, X, Printer, CheckCircle, Download, Copy, Check, ExternalLink, Settings } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getEffectiveAdminStoreId } from '@/lib/storeSession';
 
@@ -286,6 +287,13 @@ export default function DeliveryList({ searchQuery = '' }: { searchQuery?: strin
           <p className="text-[13px] text-gray-500">고객들이 제출한 택배 배송 신청서 리스트입니다. 원하는 내역을 체크하여 송장용 엑셀로 다운로드하세요.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            href="/settings#delivery-config"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 text-[13px] font-extrabold rounded-xl shadow-2xs transition-all active:scale-95"
+          >
+            <Settings className="w-4 h-4 text-[#5B21B6]" />
+            <span>택배 상품 · 택배비 설정</span>
+          </Link>
           <button
             type="button"
             onClick={handleCopyDeliveryFormLink}
@@ -375,6 +383,11 @@ export default function DeliveryList({ searchQuery = '' }: { searchQuery?: strin
                             </span>
                           ) : null}
                         </p>
+                        {data['주문 상품 - 결제금액'] && (
+                          <p className="text-[12px] font-extrabold text-[#5B21B6] mt-0.5">
+                            {data['주문 상품 - 결제금액']}
+                          </p>
+                        )}
                         {data['주문 상품 - 결제확인'] ? (
                           <span
                             className={`inline-block mt-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
@@ -602,13 +615,14 @@ export default function DeliveryList({ searchQuery = '' }: { searchQuery?: strin
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-3 gap-x-5">
                         {entries.map(([key, value]: any) => {
                           const cleanKey = key.replace(/보내는 분 - |받는 분 - |주문 상품 - /g, '');
-                          const isFullWidth = /주소|요청사항|상세|메모|내용|결제확인/.test(cleanKey) || (value && String(value).length > 22);
-                          const isHighlight = /이름|연락처|전화번호|고객명|상품명|입금자명/.test(cleanKey);
+                          const isFullWidth = /주소|요청사항|상세|메모|내용|결제확인|결제금액/.test(cleanKey) || (value && String(value).length > 22);
+                          const isHighlight = /이름|연락처|전화번호|고객명|상품명|입금자명|결제금액/.test(cleanKey);
+                          const isPriceRow = /결제금액|입금\s*금액/.test(cleanKey);
 
                           return (
                             <div key={key} className={isFullWidth ? "col-span-2 sm:col-span-3" : ""}>
                               <p className="text-[11.5px] font-semibold text-gray-500 mb-0.5">{cleanKey}</p>
-                              <p className={`text-gray-900 ${isHighlight ? 'text-[15px] font-extrabold tracking-tight' : 'text-[13.5px] font-semibold'} leading-snug whitespace-pre-wrap`}>
+                              <p className={`${isPriceRow ? 'text-[#5B21B6]' : 'text-gray-900'} ${isHighlight ? 'text-[15px] font-extrabold tracking-tight' : 'text-[13.5px] font-semibold'} leading-snug whitespace-pre-wrap`}>
                                 {value || '-'}
                               </p>
                             </div>
