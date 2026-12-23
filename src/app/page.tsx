@@ -17,6 +17,8 @@ import InquiryPage from './inquiry/page';
 import DashboardWidget from './components/DashboardWidget';
 import SalePushManager from './components/SalePushManager';
 import RegularCustomerManager from './components/RegularCustomerManager';
+import OwnerOrderPushBanner from './components/OwnerOrderPushBanner';
+import { supabase } from '@/lib/supabase';
 import { getActiveStoreId, getLoggedInStore, clearLoggedInStore } from '@/lib/storeSession';
 import { fetchStoreSubscription, isSubscriptionExpired } from '@/lib/subscriptionUtils';
 
@@ -35,11 +37,51 @@ export default function AdminHub() {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
   useEffect(() => {
-    const activeId = getActiveStoreId();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const allowedTabs = [
+        'dashboard',
+        'builder',
+        'salepush',
+        'regulars',
+        'custom',
+        'delivery',
+        'resume',
+        'reservation',
+        'order',
+        'settings',
+        'my',
+      ];
+      if (tabParam && allowedTabs.includes(tabParam)) {
+        setActiveTab(tabParam);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    let activeId = getActiveStoreId();
     const store = getLoggedInStore();
+    if (typeof window !== 'undefined') {
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const previewStore = new URLSearchParams(window.location.search).get('previewStore');
+      if (isLocalhost && previewStore && previewStore.trim()) {
+        activeId = previewStore.trim();
+      }
+    }
     setStoreId(activeId);
-    if (store?.store_name) {
+    if (store?.store_name && store?.store_id === activeId) {
       setStoreName(store.store_name);
+    } else if (activeId && activeId !== 'demo') {
+      supabase
+        .from('ssakdaform_stores')
+        .select('store_name')
+        .eq('store_id', activeId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data?.store_name) setStoreName(data.store_name);
+        });
     }
 
     fetchStoreSubscription(activeId, store?.created_at).then(sub => {
@@ -400,6 +442,13 @@ export default function AdminHub() {
                 </a>
             </div>
         </div>
+
+        {/* 사장님 전용 실시간 새 접수 알림 켜기 / 테스트 바 (고객 명단과 100% 분리) */}
+        <OwnerOrderPushBanner
+          storeId={storeId}
+          storeName={storeName}
+          onSelectTab={setActiveTab}
+        />
       </div>
 
 

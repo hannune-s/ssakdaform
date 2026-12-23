@@ -728,11 +728,112 @@ export default function CustomerFormPage({
       status: '접수대기'
     };
 
+    const buildOwnerOrderNotification = () => {
+      if (!targetStoreId || targetStoreId === 'demo') return null;
+
+      if (id === 'delivery-preset') {
+        const sender = String(dataObj['보내는 분 - 이름'] || '고객').trim() || '고객';
+        const prodSummary =
+          String(dataObj['보내는 분 - 상품명'] || dataObj['주문 상품 - 상품명'] || '택배 상품').trim();
+        const rawAmount = String(dataObj['주문 상품 - 결제금액'] || '').trim();
+        const shortAmount = rawAmount ? rawAmount.split('(')[0].trim() : '';
+        const payConfirm = String(dataObj['주문 상품 - 결제확인'] || '').includes('매장 결제')
+          ? '매장결제'
+          : '계좌이체';
+        return {
+          storeId: targetStoreId,
+          title: `📦 [새 택배접수] ${sender}님`,
+          message: shortAmount
+            ? `${prodSummary} · ${shortAmount} (${payConfirm})`
+            : `${prodSummary} (${payConfirm})`,
+          url: '/?tab=delivery',
+          adminTab: 'delivery',
+        };
+      }
+
+      if (id === 'resume-preset') {
+        const nameEntry = Object.entries(dataObj).find(
+          ([k, v]) => !k.startsWith('_') && /이름|성함|지원자/.test(k) && typeof v === 'string' && v.trim()
+        );
+        const applicant = nameEntry ? String(nameEntry[1]).trim() : '지원자';
+        return {
+          storeId: targetStoreId,
+          title: `📋 [새 이력서 접수] ${applicant}님`,
+          message: '새로운 채용 지원서가 도착했습니다. 터치하여 확인하세요.',
+          url: '/?tab=resume',
+          adminTab: 'resume',
+        };
+      }
+
+      const formTitleLabel = String(data?.formTitle || '간편폼').trim() || '간편폼';
+      const customerEntry = Object.entries(dataObj).find(
+        ([k, v]) =>
+          !k.startsWith('_') &&
+          /이름|성함|고객명|예약자|신청자|주문자|입금자/.test(k) &&
+          typeof v === 'string' &&
+          !String(v).startsWith('data:') &&
+          String(v).trim() !== ''
+      );
+      const customerName = customerEntry ? String(customerEntry[1]).trim() : '고객';
+
+      const targetTab =
+        id === 'reservation-preset'
+          ? 'reservation'
+          : id === 'order-preset'
+            ? 'order'
+            : 'custom';
+
+      const totalDepositStr = String(dataObj['총 입금 금액'] || '').trim();
+      const dateEntry = Object.entries(dataObj).find(
+        ([k, v]) =>
+          !k.startsWith('_') &&
+          /날짜|픽업일|예약일/.test(k) &&
+          typeof v === 'string' &&
+          String(v).trim() !== ''
+      );
+      const dateHint = dateEntry ? ` · ${String(dateEntry[1]).trim()}` : '';
+
+      let detailBody = '새로운 접수가 도착했습니다. 터치하여 내역을 확인하세요.';
+      if (totalDepositStr) {
+        const pickedText =
+          priceSummary.pickedLines && priceSummary.pickedLines.length > 0
+            ? `${priceSummary.pickedLines.join(', ')} · `
+            : '';
+        const cleanTotal = totalDepositStr.split('(')[0].trim();
+        detailBody = `${pickedText}${cleanTotal}${dateHint}`;
+      } else if (formTitleLabel.includes('단골')) {
+        detailBody = '새 단골 고객이 등록되었습니다! 터치하여 확인하세요.';
+      } else if (dateHint) {
+        detailBody = `새 신청이 접수되었습니다${dateHint}`;
+      }
+
+      return {
+        storeId: targetStoreId,
+        title: `🔔 [${formTitleLabel}] ${customerName}님 접수!`,
+        message: detailBody,
+        url: `/?tab=${targetTab}`,
+        adminTab: targetTab,
+      };
+    };
+
     const submitData = async () => {
       const { error } = await supabase.from('ssakdaform_responses').insert([newResponse]);
       if (error) {
         console.error('Supabase Insert Error:', error);
         throw new Error(error.message);
+      }
+
+      // 사장님 전용 실시간 알림 발송 (실패하더라도 고객 접수 완료에는 전혀 영향 없음)
+      const ownerAlertPayload = buildOwnerOrderNotification();
+      if (ownerAlertPayload) {
+        try {
+          await fetch('/api/push/owner-order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            keepalive: true,
+            body: JSON.stringify(ownerAlertPayload),
+          });
+        } catch {}
       }
     };
     

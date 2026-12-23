@@ -213,7 +213,7 @@ export default function CustomerSaleSection({ storeId, storeName, badgeMode = fa
         if (permission === 'granted') {
           let registration = await navigator.serviceWorker.getRegistration();
           if (!registration) {
-            registration = await navigator.serviceWorker.register('/sw.js?v=4');
+            registration = await navigator.serviceWorker.register('/sw.js?v=5');
           } else {
             try { await registration.update(); } catch {}
           }
